@@ -30,11 +30,11 @@ button{background:var(--ac);color:var(--acfg);border:0;border-radius:8px;padding
 </head>
 <body>
 <main>
-<p><span class="tag">2026-11-29 기준</span><span class="sub">공식 요금 페이지·릴리스 노트(changelog) 확인 결과</span></p>
+<p><span class="tag">2026-11-30 기준</span><span class="sub">공식 요금 페이지·릴리스 노트(changelog) 확인 결과</span></p>
 <h1>프론트엔드 개발자를 위한 Firebase 입문 가이드북</h1>
 <p class="sub">백엔드를 한 번도 안 해봤어도 괜찮아요. “서버 없이 로그인, DB, 파일 저장, 배포를 쓰는 법”을 코드 복붙 → 모의 실습 → 실제 연결 순서로 배웁니다.</p>
 
-<nav class="box"><strong>목차</strong><ol>
+<nav class="box"><strong>목차</strong><ol start="0">
 <li><a href="#s0">시작 전에 알아둘 것</a></li><li><a href="#s1">Firebase가 뭔가요?</a></li><li><a href="#s2">프로젝트 만들기</a></li><li><a href="#s3">웹 프로젝트에 연결</a></li>
 <li><a href="#s4">로그인(Auth)</a></li><li><a href="#s5">Firestore CRUD 치트시트</a></li><li><a href="#s6">보안 규칙</a></li><li><a href="#s7">파일 업로드(Storage)</a></li>
 <li><a href="#s8">배포(Hosting)</a></li><li><a href="#s9">에뮬레이터</a></li><li><a href="#lab1">실습: 보안 규칙 시뮬레이터</a></li><li><a href="#s10">자주 만나는 에러</a></li><li><a href="#s11">체크리스트·참고 링크</a></li></ol></nav>
@@ -54,7 +54,7 @@ button{background:var(--ac);color:var(--acfg);border:0;border-radius:8px;padding
 <tr><td>Hosting</td><td>저장 10 GB, 전송 하루 360 MB, 커스텀 도메인·SSL 포함</td></tr>
 <tr><td>Authentication</td><td>소셜 로그인 등 무료 기능 사용 가능. 전화 인증은 Spark 해당 없음(Blaze, SMS 건당 과금)</td></tr>
 <tr><td>Cloud Storage · Cloud Functions</td><td>해당 없음(Blaze 필요, 무료 한도를 넘으면 종량제)</td></tr></table></div>
-<p class="sub">2026-11-29에 확인한 공식 요금 페이지 기준입니다.</p>
+<p class="sub">2026-11-30에 확인한 공식 요금 페이지 기준입니다.</p>
 <div class="box bad"><p><strong>가장 위험한 실수:</strong> “테스트 모드”를 그대로 두고 공개하는 것. 기간이 지나면 막히거나, 그 전에는 누구나 읽고 쓸 수 있습니다. 6장을 꼭 읽으세요.</p></div>
 
 <h2 id="s1">1. Firebase가 뭔가요?</h2>
@@ -97,7 +97,7 @@ const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);</code></pre>
 <h3>방법 B. 단일 HTML + CDN</h3>
-<p>빌드 도구 없이 시작할 때 씁니다. 아래 13.4.0은 2026-11-29 기준 최신 JavaScript SDK 버전이에요. 새 버전이 나오면 콘솔 안내에 표시된 버전으로 바꾸세요.</p>
+<p>빌드 도구 없이 시작할 때 씁니다. 아래 13.4.0은 2026-11-30 기준 최신 JavaScript SDK 버전이에요. 새 버전이 나오면 콘솔 안내에 표시된 버전으로 바꾸세요.</p>
 <pre><code>&lt;script type="module"&gt;
   import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
   import { getFirestore } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
@@ -195,7 +195,7 @@ firebase deploy</code></pre>
 firebase emulators:start</code></pre>
 <p>Auth·Firestore·Storage를 내 컴퓨터에서 가짜로 실행합니다. 실제 데이터와 요금 걱정 없이 규칙을 시험할 수 있어요.</p>
 
-<h2 id="lab1">실습: 보안 규칙 시뮬레이터 (모의)</h2>
+<h2 id="lab1">10. 실습: 보안 규칙 시뮬레이터 (모의)</h2>
 <div class="box">
 <p class="sub">글 소유자가 alice인 문서에 누가 어떤 동작을 하면 허용될까요? 실제 Firebase가 아니라 개념을 보여 주는 모의 실습입니다.</p>
 <div class="row">
@@ -208,7 +208,7 @@ firebase emulators:start</code></pre>
 <p id="why" class="sub"></p>
 </div>
 
-<h2 id="s10">10. 자주 만나는 에러</h2>
+<h2 id="s10">11. 자주 만나는 에러</h2>
 <div class="wrap"><table><tr><th>증상</th><th>원인과 해결</th></tr>
 <tr><td><code>Missing or insufficient permissions</code></td><td>보안 규칙이 요청을 막았어요. 로그인 여부와 규칙 조건(<code>uid</code> 필드 포함 여부)을 확인하세요.</td></tr>
 <tr><td>로그인 팝업이 안 열림</td><td>승인된 도메인에 현재 주소(<code>localhost</code> 포함)가 등록됐는지 확인하세요.</td></tr>
@@ -217,7 +217,7 @@ firebase emulators:start</code></pre>
 <tr><td>Storage 업로드가 막히거나 버킷을 못 만듦</td><td>공식 요금 페이지에서 Spark의 Cloud Storage는 “해당 없음”으로 표시돼요. Blaze로 업그레이드해야 하는지 콘솔 안내를 확인하세요.</td></tr>
 <tr><td>읽기 횟수 급증</td><td>무한 루프나 해제하지 않은 <code>onSnapshot</code>이 원인일 수 있어요. Standard 에디션의 무료 한도는 읽기 하루 50,000건, 쓰기·삭제 각 20,000건이에요. 콘솔의 사용량 탭과 예산 알림을 설정하세요.</td></tr></table></div>
 
-<h2 id="s11">11. 체크리스트와 참고 링크</h2>
+<h2 id="s11">12. 체크리스트와 참고 링크</h2>
 <div class="box chk">
 <label><input type="checkbox"> 프로젝트를 만들고 웹 앱을 등록했다</label>
 <label><input type="checkbox"> <code>firebaseConfig</code>로 초기화하고 Firestore CRUD를 해 봤다</label>
@@ -232,7 +232,7 @@ firebase emulators:start</code></pre>
 <li><a href="https://firebase.google.com/support/releases">Firebase 릴리스 노트(changelog)</a></li>
 <li><a href="https://console.firebase.google.com">Firebase 콘솔</a></li>
 </ul>
-<p class="sub">이 가이드북은 2026-11-29 기준 Firebase 공식 요금 페이지와 릴리스 노트(changelog)를 확인해 작성했습니다. 요금·한도·메뉴 이름은 바뀔 수 있으니 실제 적용 전 공식 페이지를 확인하세요.</p>
+<p class="sub">이 가이드북은 2026-11-30 기준 Firebase 공식 요금 페이지와 릴리스 노트(changelog)를 확인해 작성했습니다. 요금·한도·메뉴 이름은 바뀔 수 있으니 실제 적용 전 공식 페이지를 확인하세요.</p>
 </main>
 <script>
 (function(){
