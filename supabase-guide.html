@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>프론트엔드 개발자를 위한 Supabase 입문 가이드북 (2026-11-30 기준)</title>
+<title>프론트엔드 개발자를 위한 Supabase 입문 가이드북</title>
 <style>
 :root{--bg:#fbfaf7;--fg:#1f2328;--mut:#5b6470;--card:#fff;--bd:#e2ded5;--ac:#1f9d6b;--acfg:#fff;--ac2:#e8f6ef;--warn:#fdecec;--warnb:#d9534f;--code:#14181f;--codefg:#e6edf3;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14171c;--fg:#e6e9ee;--mut:#98a2b0;--card:#1c2027;--bd:#2d333d;--ac:#3ecf8e;--acfg:#14171c;--ac2:#16302a;--warn:#3a1f20;--warnb:#c9524f;--code:#0b0d11;color-scheme:dark}}
@@ -34,7 +34,7 @@ button{background:var(--ac);color:var(--acfg);border:0;border-radius:8px;padding
 <h1>프론트엔드 개발자를 위한 Supabase 입문 가이드북</h1>
 <p class="sub">백엔드를 한 번도 안 해봤어도 괜찮아요. “서버 없이 DB, 로그인, 파일 저장을 쓰는 법”을 코드 복붙 → 모의 실습 → 실제 연결 순서로 배웁니다.</p>
 
-<nav class="box"><strong>목차</strong><ol>
+<nav class="box"><strong>목차</strong><ol start="0">
 <li><a href="#s0">시작 전에 알아둘 것</a></li><li><a href="#s1">Supabase가 뭔가요?</a></li><li><a href="#s2">프로젝트 만들기</a></li><li><a href="#s3">API 키 이해하기</a></li>
 <li><a href="#s4">첫 테이블과 권한 SQL</a></li><li><a href="#s5">웹 프로젝트에 연결</a></li><li><a href="#s6">CRUD 치트시트</a></li><li><a href="#s7">로그인(Auth)</a></li>
 <li><a href="#lab1">실습 1: 쿼리 빌더</a></li><li><a href="#lab2">실습 2: 권한·RLS 시뮬레이터</a></li><li><a href="#s9">자주 만나는 에러</a></li><li><a href="#s10">체크리스트·참고 링크</a></li></ol></nav>
@@ -180,7 +180,7 @@ return () =&gt; subscription.unsubscribe()</code></pre>
 <div class="box"><p><strong>연습할 때 자주 막히는 점.</strong> 이메일 인증이 기본으로 켜져 있어 가입 직후 로그인이 안 될 수 있어요. 대시보드 <em>Authentication</em> 설정에서 연습용으로만 인증을 끄거나 인증 메일을 확인하세요. 기본 메일 서버는 발송 한도가 낮고, 2026-06-03 이후 만든 Free 프로젝트는 기본 SMTP로는 인증 메일 템플릿을 바꿀 수 없어요. Free 플랜에도 커스텀 SMTP는 포함되니 실서비스는 직접 연결하세요.</p></div>
 <p>화면 표시용 로그인 상태는 <code>onAuthStateChange</code>로 충분하지만, <strong>권한을 판단하는 근거</strong>로 클라이언트의 값을 믿으면 안 돼요. 진짜 보호는 RLS가 합니다.</p>
 
-<h2 id="lab1">실습 1: 쿼리 빌더 (모의)</h2>
+<h2 id="lab1">8. 실습 1: 쿼리 빌더 (모의)</h2>
 <div class="box">
 <p class="sub">브라우저 안의 가짜 <code>todos</code> 표로 연습해요. 옵션을 고르면 supabase-js 코드가 만들어지고 결과가 나옵니다. 실제 Supabase가 아니라 개념을 보여 주는 모의 실습입니다.</p>
 <div class="row"><div><label for="op">동작</label><select id="op"><option>select</option><option>insert</option><option>update</option><option>delete</option></select></div>
@@ -192,7 +192,7 @@ return () =&gt; subscription.unsubscribe()</code></pre>
 <h3>결과</h3><pre class="out" id="res1" aria-live="polite"></pre>
 <button id="reset1" type="button" style="background:var(--mut)">표 초기화</button></div>
 
-<h2 id="lab2">실습 2: 권한·RLS 시뮬레이터 (모의)</h2>
+<h2 id="lab2">9. 실습 2: 권한·RLS 시뮬레이터 (모의)</h2>
 <div class="box">
 <p class="sub">“왜 빈 배열이 나오지?”, “왜 permission denied?”를 직접 재현해요. alice 2건, bob 1건이 들어 있는 표를 조회한다고 가정합니다.</p>
 <div class="row">
@@ -204,7 +204,7 @@ return () =&gt; subscription.unsubscribe()</code></pre>
 <pre class="out" id="res2" aria-live="polite">(결과가 여기에 표시됩니다)</pre><p id="why2" class="sub"></p></div>
 <p><strong>도전 과제:</strong> ① RLS를 끄고 anon으로 조회해 보세요. 왜 위험할까요? ② 정책을 끄고 alice로 조회하면 왜 빈 배열일까요? ③ GRANT를 끄면 어떤 에러가 날까요?</p>
 
-<h2 id="s9">9. 자주 만나는 에러</h2>
+<h2 id="s9">10. 자주 만나는 에러</h2>
 <div class="wrap"><table><tr><th>증상</th><th>원인과 해결</th></tr>
 <tr><td><code>42501 permission denied for table ...</code></td><td>GRANT가 빠졌어요(0장 ③). <code>grant select ... on public.테이블 to authenticated;</code>를 실행하세요.</td></tr>
 <tr><td>에러는 없는데 <code>data: []</code></td><td>RLS가 켜졌는데 정책이 없거나 맞지 않거나, 아직 로그인 전이에요. 정책과 로그인 상태를 확인하세요.</td></tr>
@@ -215,7 +215,7 @@ return () =&gt; subscription.unsubscribe()</code></pre>
 <tr><td>인증 메일이 안 오거나 429</td><td>기본 메일 서버의 발송 한도 때문일 수 있어요. 잠시 뒤 다시 시도하고, 실서비스는 SMTP를 연결하세요.</td></tr>
 <tr><td>아주 오래된 기기에서만 연결 실패</td><td>낡은 TLS 설정 제거 공지(0장 ⑥) 때문일 수 있어요. OS와 브라우저를 업데이트하세요.</td></tr></table></div>
 
-<h2 id="s10">10. 체크리스트와 참고 링크</h2>
+<h2 id="s10">11. 체크리스트와 참고 링크</h2>
 <div class="box chk">
 <label><input type="checkbox"> 프로젝트를 만들고 URL과 publishable 키를 확인했다</label>
 <label><input type="checkbox"> <code>.env.local</code>이 <code>.gitignore</code>에 들어 있고 secret 키는 프론트에 없다</label>
