@@ -30,7 +30,7 @@ button{background:var(--ac);color:var(--acfg);border:0;border-radius:8px;padding
 </head>
 <body>
 <main>
-<p><span class="tag">2026-11-29 작성</span><span class="sub">요금·한도·메뉴 이름은 바뀔 수 있으니 적용 전 공식 문서를 확인하세요</span></p>
+<p><span class="tag">2026-11-29 기준</span><span class="sub">공식 요금 페이지·릴리스 노트(changelog) 확인 결과</span></p>
 <h1>프론트엔드 개발자를 위한 Firebase 입문 가이드북</h1>
 <p class="sub">백엔드를 한 번도 안 해봤어도 괜찮아요. “서버 없이 로그인, DB, 파일 저장, 배포를 쓰는 법”을 코드 복붙 → 모의 실습 → 실제 연결 순서로 배웁니다.</p>
 
@@ -41,10 +41,20 @@ button{background:var(--ac);color:var(--acfg);border:0;border-radius:8px;padding
 
 <h2 id="s0">0. 시작 전에 알아둘 것</h2>
 <div class="box new">
-<p><strong>① 요금제는 두 가지예요.</strong> 무료 <strong>Spark</strong>와 사용량 기반 <strong>Blaze</strong>입니다. 학습용은 대부분 Spark로 가능하지만 Cloud Functions, 신규 Storage 버킷 등은 Blaze가 필요할 수 있으니 콘솔 안내를 확인하세요.</p>
-<p><strong>② 요즘 웹 SDK는 “모듈식”이에요.</strong> 예전 튜토리얼의 <code>firebase.firestore()</code> 같은 방식 대신 <code>import { getFirestore } from "firebase/firestore"</code> 형태를 씁니다. 옛 글과 다르면 이쪽을 따르세요.</p>
+<p><strong>① 요금제는 두 가지예요.</strong> 결제 수단이 필요 없는 무료 <strong>Spark</strong>와 사용량 기반 <strong>Blaze</strong>입니다. 공식 요금 페이지에서 <strong>Cloud Storage와 Cloud Functions는 Spark가 “해당 없음”</strong>으로 표시돼요. 즉 이 둘을 쓰려면 Blaze가 필요합니다. Blaze도 무료 한도 안에서는 청구되지 않고, 대상이면 $300 크레딧을 받을 수 있습니다.</p>
+<p><strong>② 요즘 웹 SDK는 “모듈식”이에요.</strong> 예전 튜토리얼의 <code>firebase.firestore()</code> 같은 방식 대신 <code>import { getFirestore } from "firebase/firestore"</code> 형태를 씁니다. 옛 글과 다르면 이쪽을 따르세요. JavaScript SDK 최신 버전은 <strong>13.4.0</strong>(2026-11-16)이고, 13.0.0의 호환성 변경(breaking change)은 AI Logic 쪽에 한정돼 이 가이드의 Auth·Firestore·Storage 코드는 그대로 쓸 수 있어요. 12.0.0부터 ES2020 이상과 Node 20 이상이 필요합니다.</p>
 <p><strong>③ <code>firebaseConfig</code>는 비밀 키가 아니에요.</strong> 프로젝트를 식별하는 값이라 코드에 들어가도 됩니다. 데이터는 <strong>보안 규칙</strong>이 지킵니다.</p>
+<p><strong>④ 기본 Storage 버킷 이름이 바뀌었어요.</strong> 새 기본 버킷은 <code>프로젝트ID.firebasestorage.app</code> 형태이고, 예전 <code>*.appspot.com</code>은 “레거시 버킷”으로 분류됩니다. 새 버킷의 무료 한도는 <code>us-central1</code>, <code>us-west1</code>, <code>us-east1</code> 리전에만 적용돼요.</p>
+<p><strong>⑤ Firestore에는 두 가지 에디션이 있어요.</strong> Standard와 Enterprise입니다. 이 가이드는 입문용 Standard 기준이에요.</p>
+<p><strong>⑥ Firebase Extensions는 종료 예정이에요.</strong> 2026-07-20 공지에 따라 2027-03-31에 서비스가 종료되니, 새 프로젝트는 Extensions 대신 Cloud Functions를 쓰는 편이 안전합니다.</p>
 </div>
+<h3>Spark(무료) 한도 요약</h3>
+<div class="wrap"><table><tr><th>서비스</th><th>Spark 요금제</th></tr>
+<tr><td>Firestore (Standard)</td><td>저장 1 GiB, 송신 월 10 GiB, 읽기 하루 50K · 쓰기 20K · 삭제 20K</td></tr>
+<tr><td>Hosting</td><td>저장 10 GB, 전송 하루 360 MB, 커스텀 도메인·SSL 포함</td></tr>
+<tr><td>Authentication</td><td>소셜 로그인 등 무료 기능 사용 가능. 전화 인증은 Spark 해당 없음(Blaze, SMS 건당 과금)</td></tr>
+<tr><td>Cloud Storage · Cloud Functions</td><td>해당 없음(Blaze 필요, 무료 한도를 넘으면 종량제)</td></tr></table></div>
+<p class="sub">2026-11-29에 확인한 공식 요금 페이지 기준입니다.</p>
 <div class="box bad"><p><strong>가장 위험한 실수:</strong> “테스트 모드”를 그대로 두고 공개하는 것. 기간이 지나면 막히거나, 그 전에는 누구나 읽고 쓸 수 있습니다. 6장을 꼭 읽으세요.</p></div>
 
 <h2 id="s1">1. Firebase가 뭔가요?</h2>
@@ -63,7 +73,7 @@ button{background:var(--ac);color:var(--acfg);border:0;border-radius:8px;padding
 <li><em>프로젝트 추가</em>를 누르고 이름을 입력합니다.</li>
 <li>Google 애널리틱스는 입문 단계에서는 꺼도 됩니다.</li>
 <li>생성 후 홈 화면의 <strong>웹(&lt;/&gt;) 아이콘</strong>으로 웹 앱을 등록하고, 표시되는 <code>firebaseConfig</code>를 복사해 둡니다.</li>
-<li>Firestore를 만들 때 위치는 <strong>서울(asia-northeast3)</strong> 같은 가까운 리전을 고르세요. 한 번 정하면 바꾸기 어렵습니다.</li>
+<li>Firestore를 만들 때 에디션은 입문 단계에서는 <strong>Standard</strong>를 고르면 됩니다. 위치는 <strong>서울(asia-northeast3)</strong> 같은 가까운 리전을 고르세요. 한 번 정하면 바꾸기 어렵습니다.</li>
 </ol>
 
 <h2 id="s3">3. 웹 프로젝트에 연결하기</h2>
@@ -78,7 +88,7 @@ const firebaseConfig = {
   apiKey: "YOUR_API_KEY",
   authDomain: "your-project.firebaseapp.com",
   projectId: "your-project",
-  storageBucket: "your-project.appspot.com",
+  storageBucket: "your-project.firebasestorage.app",
   messagingSenderId: "123456789",
   appId: "1:123456789:web:abcdef"
 };
@@ -87,10 +97,10 @@ const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);</code></pre>
 <h3>방법 B. 단일 HTML + CDN</h3>
-<p>빌드 도구 없이 시작할 때 씁니다. 버전은 콘솔 안내에 표시된 최신 버전으로 바꾸세요.</p>
+<p>빌드 도구 없이 시작할 때 씁니다. 아래 13.4.0은 2026-11-29 기준 최신 JavaScript SDK 버전이에요. 새 버전이 나오면 콘솔 안내에 표시된 버전으로 바꾸세요.</p>
 <pre><code>&lt;script type="module"&gt;
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/버전/firebase-app.js";
-  import { getFirestore } from "https://www.gstatic.com/firebasejs/버전/firebase-firestore.js";
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+  import { getFirestore } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
   const app = initializeApp(firebaseConfig);
   const db = getFirestore(app);
 &lt;/script&gt;</code></pre>
@@ -154,6 +164,7 @@ service cloud.firestore {
 <div class="box new"><p>콘솔의 <strong>규칙 플레이그라운드</strong>로 규칙을 직접 테스트할 수 있어요. 아래 실습에서 먼저 감을 잡아 보세요.</p></div>
 
 <h2 id="s7">7. 파일 업로드(Storage)</h2>
+<div class="box bad"><p><strong>Blaze 요금제가 필요해요.</strong> 공식 요금 페이지에서 Spark의 Cloud Storage는 “해당 없음”입니다. Blaze 무료 한도는 새 기본 버킷(<code>*.firebasestorage.app</code>) 기준 저장 5 GB, 다운로드 월 100 GB, 업로드 월 5K건, 다운로드 월 50K건이며, 이 무료 한도는 <code>us-central1</code>·<code>us-west1</code>·<code>us-east1</code> 리전 버킷에만 적용돼요. 학습용이라면 예산 알림부터 설정하세요.</p></div>
 <pre><code>import { getStorage, ref, uploadBytes, getDownloadURL } from "firebase/storage";
 const fileRef = ref(getStorage(), `images/${auth.currentUser.uid}/${file.name}`);
 await uploadBytes(fileRef, file);
@@ -172,6 +183,7 @@ service firebase.storage {
 }</code></pre>
 
 <h2 id="s8">8. 배포(Hosting)</h2>
+<p class="sub">Firebase CLI 최신 버전은 15.37.0입니다(2026-11-18 릴리스).</p>
 <pre><code>npm install -g firebase-tools
 firebase login
 firebase init hosting
@@ -202,7 +214,8 @@ firebase emulators:start</code></pre>
 <tr><td>로그인 팝업이 안 열림</td><td>승인된 도메인에 현재 주소(<code>localhost</code> 포함)가 등록됐는지 확인하세요.</td></tr>
 <tr><td><code>file://</code>로 열면 동작 안 함</td><td>ES 모듈·인증은 서버 환경이 필요해요. Live Server나 <code>npx serve</code>를 쓰세요.</td></tr>
 <tr><td>조회 시 인덱스 오류</td><td>필터와 정렬을 함께 쓰면 복합 인덱스가 필요해요. 오류 메시지의 링크로 바로 만들 수 있습니다.</td></tr>
-<tr><td>읽기 횟수 급증</td><td>무한 루프나 해제하지 않은 <code>onSnapshot</code>이 원인일 수 있어요. 콘솔의 사용량 탭과 예산 알림을 설정하세요.</td></tr></table></div>
+<tr><td>Storage 업로드가 막히거나 버킷을 못 만듦</td><td>공식 요금 페이지에서 Spark의 Cloud Storage는 “해당 없음”으로 표시돼요. Blaze로 업그레이드해야 하는지 콘솔 안내를 확인하세요.</td></tr>
+<tr><td>읽기 횟수 급증</td><td>무한 루프나 해제하지 않은 <code>onSnapshot</code>이 원인일 수 있어요. Standard 에디션의 무료 한도는 읽기 하루 50,000건, 쓰기·삭제 각 20,000건이에요. 콘솔의 사용량 탭과 예산 알림을 설정하세요.</td></tr></table></div>
 
 <h2 id="s11">11. 체크리스트와 참고 링크</h2>
 <div class="box chk">
@@ -215,9 +228,11 @@ firebase emulators:start</code></pre>
 </div>
 <ul>
 <li><a href="https://firebase.google.com/docs">Firebase 공식 문서</a></li>
+<li><a href="https://firebase.google.com/pricing">Firebase 요금 페이지</a></li>
+<li><a href="https://firebase.google.com/support/releases">Firebase 릴리스 노트(changelog)</a></li>
 <li><a href="https://console.firebase.google.com">Firebase 콘솔</a></li>
 </ul>
-<p class="sub">이 가이드북은 2026-11-29에 작성했으며, 요금·한도·메뉴 이름은 바뀔 수 있으니 실제 적용 전 공식 페이지를 확인하세요.</p>
+<p class="sub">이 가이드북은 2026-11-29 기준 Firebase 공식 요금 페이지와 릴리스 노트(changelog)를 확인해 작성했습니다. 요금·한도·메뉴 이름은 바뀔 수 있으니 실제 적용 전 공식 페이지를 확인하세요.</p>
 </main>
 <script>
 (function(){
