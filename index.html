@@ -1,0 +1,126 @@
+---
+title: Pages-Sandbox
+---
+{%- comment -%} 배포 시점에 저장소의 모든 .html 파일을 수집한다 (index.html, 404.html 제외). {%- endcomment -%}
+{%- assign items = "" | split: "" -%}
+{%- for f in site.static_files -%}
+  {%- if f.extname == ".html" -%}
+    {%- assign p = f.path | replace_first: "/", "" -%}
+    {%- assign items = items | push: p -%}
+  {%- endif -%}
+{%- endfor -%}
+{%- for pg in site.pages -%}
+  {%- if pg.path contains ".html" -%}
+    {%- assign items = items | push: pg.path -%}
+  {%- endif -%}
+{%- endfor -%}
+{%- assign items = items | uniq | sort -%}
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pages-Sandbox</title>
+<style>
+:root{
+  --bg:#ffffff;--subtle:#f6f8fa;--text:#1f2328;--muted:#59636e;--border:#d1d9e0;
+  --btn:#f6f8fa;--btn-h:#eff2f5;--green:#1f883d;--green-h:#1a7f37;--focus:#0969da
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0d1117;--subtle:#151b23;--text:#f0f6fc;--muted:#9198a1;--border:#3d444d;
+  --btn:#212830;--btn-h:#262c36;--green:#238636;--green-h:#2ea043;--focus:#1f6feb
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-size:14px;line-height:1.5;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans","Noto Sans KR",Helvetica,Arial,sans-serif}
+header{background:var(--subtle);border-bottom:1px solid var(--border);padding:16px}
+.wrap{max-width:896px;margin:0 auto}
+.crumb{font-size:20px;margin:0;font-weight:400}
+.crumb b{font-weight:600}
+.crumb span{color:var(--muted)}
+.desc{color:var(--muted);margin:4px 0 0}
+main{padding:24px 16px 64px}
+.box{border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.head{padding:12px 16px;background:var(--subtle);border-bottom:1px solid var(--border);font-weight:600}
+.body{padding:16px}
+.row{display:flex;gap:8px;align-items:center}
+.row + .row{margin-top:12px}
+.row label{width:84px;flex-shrink:0;color:var(--muted);font-size:12px}
+select,input{flex:1;min-width:0;height:32px;padding:0 8px;border:1px solid var(--border);border-radius:6px;
+  background:var(--bg);color:var(--text);font:inherit}
+input{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;font-size:12px;padding:0 12px}
+select:focus,input:focus{outline:2px solid var(--focus);outline-offset:-1px}
+button{height:32px;padding:0 12px;border:1px solid var(--border);border-radius:6px;background:var(--btn);
+  color:var(--text);font:inherit;font-weight:500;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){background:var(--btn-h)}
+button:disabled{opacity:.5;cursor:default}
+button.primary{background:var(--green);border-color:var(--green);color:#fff}
+button.primary:hover:not(:disabled){background:var(--green-h)}
+.msg{margin:12px 0 0;color:var(--muted);font-size:12px}
+@media (max-width:560px){.row{flex-wrap:wrap}.row label{width:100%}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1 class="crumb"><span>xcixpkim /</span> <b>Pages-Sandbox</b></h1>
+    <p class="desc">GitHub Pages 배포 테스트 저장소</p>
+  </div>
+</header>
+<main>
+  <div class="wrap">
+    <section class="box">
+      <div class="head">HTML 페이지 열기</div>
+      <div class="body">
+        <div class="row"><label for="pick">파일명</label>
+          <select id="pick">
+            <option value="">파일명을 선택하세요</option>
+            {%- for item in items -%}
+              {%- assign base = item | split: "/" | last | downcase -%}
+              {%- unless base == "index.html" or base == "404.html" -%}
+            <option value="{{ item | uri_escape }}">{{ item | escape }}</option>
+              {%- endunless -%}
+            {%- endfor %}
+          </select></div>
+        <div class="row"><label for="composed">완성된 URL</label>
+          <input id="composed" type="text" readonly placeholder="파일을 선택하면 URL이 완성됩니다"></div>
+        <div class="row"><label></label>
+          <button id="open" type="button" class="primary" disabled>열기</button>
+          <button id="copy" type="button" disabled>URL 복사</button></div>
+        <p class="msg" id="msg"></p>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+// URL = https://xcixpkim.github.io/Pages-Sandbox/{파일명}
+const SITE = "https://xcixpkim.github.io/Pages-Sandbox/";
+const $ = id => document.getElementById(id);
+const pick = $("pick");
+
+if (pick.options.length < 2) $("msg").textContent = "배포된 HTML 파일이 없습니다.";
+
+function compose() {
+  const v = pick.value;
+  $("composed").value = v ? SITE + v : "";
+  $("open").disabled = $("copy").disabled = !v;
+}
+
+pick.addEventListener("change", compose);
+$("open").addEventListener("click", () => {
+  const v = $("composed").value;
+  if (v) window.open(v, "_blank", "noopener");
+});
+$("copy").addEventListener("click", async () => {
+  const v = $("composed").value;
+  if (!v) return;
+  try { await navigator.clipboard.writeText(v); }
+  catch (e) { $("composed").select(); document.execCommand("copy"); }
+  $("copy").textContent = "복사됨";
+  setTimeout(() => $("copy").textContent = "URL 복사", 1500);
+});
+$("composed").addEventListener("focus", e => e.target.select());
+compose();
+</script>
+</body>
+</html>
