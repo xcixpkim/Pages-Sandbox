@@ -217,8 +217,18 @@ $('mu').onclick=()=>{muted=!muted;$('mu').textContent=muted?'🔇':'🔊';try{lo
 let NB,MO=null,bumpAt=0;
 const noise=(d=.1,f=1500,q=1,v=.15,ty='bandpass',f2=f)=>{if(muted||!AC)return;try{if(!NB){NB=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);const a=NB.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1}const t=AC.currentTime,o=AC.createBufferSource(),fl=AC.createBiquadFilter(),g=AC.createGain();o.buffer=NB;fl.type=ty;fl.Q.value=q;fl.frequency.setValueAtTime(f,t);fl.frequency.exponentialRampToValueAtTime(Math.max(30,f2),t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(fl);fl.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+d+.02)}catch(e){}};
 const seq=a=>a.forEach(([ms,...p])=>setTimeout(()=>sfx(...p),ms));
-const motor=(sp,mode)=>{if(!AC)return;const on=!muted&&sp>.03;if(!MO){if(!on)return;try{const o1=AC.createOscillator(),o2=AC.createOscillator(),f=AC.createBiquadFilter(),g=AC.createGain();o1.type='sawtooth';o2.type='square';f.type='lowpass';f.frequency.value=500;g.gain.value=0;o1.connect(f);o2.connect(f);f.connect(g);g.connect(AC.destination);o1.start();o2.start();MO={o1,o2,f,g}}catch(e){return}}
- const t=AC.currentTime,b=mode?110:55+sp*35;MO.g.gain.setTargetAtTime(on?.025+sp*.03:0,t,.06);MO.o1.frequency.setTargetAtTime(b,t,.08);MO.o2.frequency.setTargetAtTime(b*1.51,t,.08);MO.f.frequency.setTargetAtTime(350+sp*500,t,.08)};
+/* 인형뽑기 기계음 분석값: 서보 톤 약 1.7~2.1kHz + 넓은 '치이' 노이즈, 45~70Hz 떨림, 그리퍼는 125~210Hz */
+const mkLoop=()=>{if(!NB){NB=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);const a=NB.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1}
+ const g=AC.createGain(),am=AC.createGain(),l=AC.createOscillator(),ld=AC.createGain(),ns=AC.createBufferSource(),bp=AC.createBiquadFilter(),ng=AC.createGain();
+ g.gain.value=0;am.gain.value=.86;ld.gain.value=.14;l.frequency.value=70;l.connect(ld);ld.connect(am.gain);l.start();
+ ns.buffer=NB;ns.loop=true;bp.type='bandpass';bp.frequency.value=2200;bp.Q.value=.55;ng.gain.value=.5;ns.connect(bp);bp.connect(ng);ng.connect(am);ns.start();
+ const os=[['sine',1,.28],['triangle',1.54,.09],['sine',3.1,.05],['sawtooth',.34,.05]].map(([type,r,v])=>{const o=AC.createOscillator(),og=AC.createGain();o.type=type;og.gain.value=v;o.connect(og);og.connect(am);o.start();return[o,r]});
+ am.connect(g);g.connect(AC.destination);let was=false;
+ return(on,hz,vol,rate)=>{const t=AC.currentTime;g.gain.setTargetAtTime(on?vol:0,t,on?.025:.008);
+  if(on){os.forEach(([o,r])=>{if(!was){o.frequency.cancelScheduledValues(t);o.frequency.setValueAtTime(hz*r*.63,t)}o.frequency.setTargetAtTime(hz*r,t,.045)});l.frequency.setTargetAtTime(rate,t,.05)}was=on}};
+/* 레일 이동(rail)과 하강·상승(w≠0)은 같은 모터음 */
+const motor=(rail,w,p=0)=>{if(!AC)return;try{if(!MO)MO={r:mkLoop()};
+ MO.r(!muted&&(!!rail||w!==0),1720,.032,70);}catch(e){}};
 const bump=v=>{const n=performance.now();if(n-bumpAt<70)return;bumpAt=n;sfx(110+Math.random()*40,.12,'sine',Math.min(.2,v*.02),55);noise(.05,500,1,Math.min(.1,v*.01))};
 const toast=t=>{const e=$('tt');e.textContent=t;e.classList.remove('on');void e.offsetWidth;e.classList.add('on')};
 /* ---------- 게임 상태 ---------- */
@@ -306,7 +316,6 @@ function stepClaw(dt){if(!(dt>0))return;const c=claw;let tvx=0,tvz=0;cam.yaw=Mat
  if(c.s==='idle'){
   let ix=(K.KeyD||K.ArrowRight?1:0)-(K.KeyA||K.ArrowLeft?1:0)+joy.x,iz=(K.KeyW||K.ArrowUp?1:0)-(K.KeyS||K.ArrowDown?1:0)-joy.y;
   const l=Math.hypot(ix,iz);if(l>1){ix/=l;iz/=l}
-  {const on=Math.min(1,l)>.25;if(on&&!c.mv){noise(.03,3200,3,.09);sfx(260,.04,'square',.03,200)}c.mv=on}
   const cs=Math.cos(cam.yaw),sn=Math.sin(cam.yaw);
   tvx=(ix*cs-iz*sn)*3.2;tvz=(-ix*sn-iz*cs)*3.2;
   c.ang=Math.min(1,c.ang+dt*2)}
@@ -318,7 +327,7 @@ function stepClaw(dt){if(!(dt>0))return;const c=claw;let tvx=0,tvz=0;cam.yaw=Mat
  else if(c.s==='open'){c.ang+=dt*1.6;if(c.ang>=.5)for(const b of balls)if(b.h){b.h=0;b.vx=b.vy=b.vz=0}
   if(c.ang>=1){c.ang=1;c.s='wait';c.t=1.2}}
  else if(c.s==='wait'){c.t-=dt;if(c.t<=0){c.s='done';if(!gotThis)streak=0;if(!balls.length)end('전부 획득! 🎉');else if(tries<=0)end('게임 종료');else c.s='idle'}}
- gantry(dt,tvx,tvz);{const sp=Math.hypot(c.gx,c.gz)/3.2,w=c.s==='down'||c.s==='up';motor(w?.85:c.s==='idle'||c.s==='ret'?Math.min(1,sp):0,w?1:0)}for(const b of balls)if(b.h){b.k=Math.max(.3,b.k-dt*1.5);b.x=c.x+c.sx+b.o[0]*b.k;b.z=c.z+c.sz+b.o[2]*b.k;{const L=3.2-b.r*1.15;b.x=Math.max(-L,Math.min(L,b.x));b.z=Math.max(-L,Math.min(L,b.z))}b.y=Math.max(b.r,c.y+b.o[1]);b.vx=b.vy=b.vz=0}}
+ {const px=c.x,pz=c.z;gantry(dt,tvx,tvz);const moved=Math.hypot(c.x-px,c.z-pz)>dt*.05,held=(c.s==='idle'||c.s==='down')&&Math.hypot(...inV())>.03;motor(moved&&(held||c.s==='ret'),c.s==='down'?1:c.s==='up'?-1:0,Math.max(0,Math.min(1,(6.2-c.y)/4.6)))}for(const b of balls)if(b.h){b.k=Math.max(.3,b.k-dt*1.5);b.x=c.x+c.sx+b.o[0]*b.k;b.z=c.z+c.sz+b.o[2]*b.k;{const L=3.2-b.r*1.15;b.x=Math.max(-L,Math.min(L,b.x));b.z=Math.max(-L,Math.min(L,b.z))}b.y=Math.max(b.r,c.y+b.o[1]);b.vx=b.vy=b.vz=0}}
 
 /* ---------- 입력 ---------- */
 addEventListener('keydown',e=>{if($('ov').style.display==='grid'&&$('ovb').style.display!=='none'&&(e.code==='Enter'||e.code==='Space')&&(!over||performance.now()-overAt>900)){e.preventDefault();if(!e.repeat)$('ovb').click();return}if((e.code==='KeyP'||e.code==='Escape')&&!e.repeat)setPause(paused?0:1);if(e.code==='Space')document.activeElement?.blur?.();K[e.code]=1;if(e.code==='KeyC'&&!e.repeat)insertCoin();if((e.code==='Space'||e.code==='Enter')&&!e.repeat){e.preventDefault();drop()}if(e.code.startsWith('Arrow'))e.preventDefault()});
