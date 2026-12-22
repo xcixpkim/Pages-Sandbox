@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#120d24">
-<meta name="description" content="Claw Machine - WebGPU 3D 인형뽑기 게임. PC와 모바일 모두 지원.">
+<meta name="description" content="Claw Machine - WebGL2 3D 인형뽑기 게임. PC와 모바일 모두 지원.">
 <title>Claw Machine</title>
 <style>
 :root{--bg:#120d24;--fg:#fff;--ac:#ff5fa2;--stk:120px;--bm:24px;--sx:20px;color-scheme:dark}
@@ -105,11 +105,9 @@ c.toggle('touch',t);c.toggle('pc',!t);c.toggle('tab',tab);c.toggle('phone',t&&!t
 }
 applyEnv();addEventListener('resize',applyEnv);addEventListener('orientationchange',()=>setTimeout(applyEnv,100));if(window.visualViewport)visualViewport.addEventListener('resize',applyEnv);
 (async()=>{try{
-if(!navigator.gpu)throw 0;
-const ad=await navigator.gpu.requestAdapter();if(!ad)throw 0;
-const dev=await ad.requestDevice(),ctx=cv.getContext('webgpu'),fmt=navigator.gpu.getPreferredCanvasFormat();
-ctx.configure({device:dev,format:fmt,alphaMode:'opaque'});
-dev.lost.then(()=>{over=true;$('ovt').textContent='그래픽 연결이 끊겼어요';$('ovp').textContent='페이지를 새로고침해 주세요.';$('ovs').innerHTML='';$('ovn').textContent='';$('ovb').textContent='새로고침';$('ovb').onclick=()=>location.reload();$('ov').style.display='grid'});
+const gl=cv.getContext('webgl2',{antialias:true,alpha:false});if(!gl)throw 0;
+const lost=()=>{over=true;$('ovt').textContent='그래픽 연결이 끊겼어요';$('ovp').textContent='페이지를 새로고침해 주세요.';$('ovs').innerHTML='';$('ovn').textContent='';$('ovb').textContent='새로고침';$('ovb').onclick=()=>location.reload();$('ov').style.display='grid'};
+cv.addEventListener('webglcontextlost',e=>{e.preventDefault();lost()});
 
 /* ---------- 행렬 ---------- */
 const I4=()=>new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
@@ -128,88 +126,84 @@ function look(e,t){const z=nrm([e[0]-t[0],e[1]-t[1],e[2]-t[2]]),x=nrm(cr([0,1,0]
 /* ---------- 지오메트리 ---------- */
 const mkCube=()=>{const v=[],ix=[];[[[1,0,0],[0,1,0]],[[-1,0,0],[0,1,0]],[[0,1,0],[1,0,0]],[[0,-1,0],[1,0,0]],[[0,0,1],[1,0,0]],[[0,0,-1],[1,0,0]]].forEach(([n,u])=>{const w=cr(n,u),b=v.length/6;[[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([p,q])=>v.push(...[0,1,2].map(k=>.5*(n[k]+p*u[k]+q*w[k])),...n));ix.push(b,b+1,b+2,b,b+2,b+3)});return[v,ix]};
 const mkSph=()=>{const v=[],ix=[],A=16,B=24;for(let i=0;i<=A;i++)for(let j=0;j<=B;j++){const f=i/A*Math.PI,t=j/B*Math.PI*2,x=Math.sin(f)*Math.cos(t),y=Math.cos(f),z=Math.sin(f)*Math.sin(t);v.push(x,y,z,x,y,z)}for(let i=0;i<A;i++)for(let j=0;j<B;j++){const a=i*(B+1)+j,b=a+B+1;ix.push(a,b,a+1,a+1,b,b+1)}return[v,ix]};
-const mkB=(d,u)=>{const b=dev.createBuffer({size:d.byteLength+3&~3,usage:u|GPUBufferUsage.COPY_DST});dev.queue.writeBuffer(b,0,d);return b};
-const mesh=([v,i])=>({vb:mkB(new Float32Array(v),GPUBufferUsage.VERTEX),ib:mkB(new Uint16Array(i),GPUBufferUsage.INDEX),n:i.length});
-const CUBE=mesh(mkCube()),SPH=mesh(mkSph());
-
-/* ---------- 셰이더 / 파이프라인 ---------- */
-const SM=2048;
-const shTex=dev.createTexture({size:[SM,SM],format:'depth32float',usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING});
-const cmp=dev.createSampler({compare:'less',magFilter:'linear',minFilter:'linear'});
+const MAXI=2000,inst=new Float32Array(MAXI*20);
 const LVP=mul(new Float32Array([1/9,0,0,0,0,1/9,0,0,0,0,1/(1-50),0,0,0,1/(1-50),1]),look([7,17,9],[0,1.5,0]));
-const ub2=dev.createBuffer({size:160,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});dev.queue.writeBuffer(ub2,0,LVP);
-const sh2=dev.createShaderModule({code:`
-struct U{vp:mat4x4f,cam:vec4f,lvp:mat4x4f};
-struct I{m:mat4x4f,c:vec4f};
-@group(0)@binding(0) var<uniform> u:U;
-@group(0)@binding(1) var<storage,read> ins:array<I>;
-@group(0)@binding(2) var sm:texture_depth_2d;
-@group(0)@binding(3) var ss:sampler_comparison;
-struct V{@builtin(position) p:vec4f,@location(0) n:vec3f,@location(1) w:vec3f,@location(2) c:vec4f,@location(3) mt:vec3f,@location(4) lp:vec3f};
-fn wp(i:u32,p:vec3f)->vec3f{let m=ins[i].m;return m[0].xyz*p.x+m[1].xyz*p.y+m[2].xyz*p.z+m[3].xyz;}
-@vertex fn vs(@location(0) p:vec3f,@location(1) n:vec3f,@builtin(instance_index) i:u32)->V{
- let m=ins[i].m;let w=wp(i,p);var o:V;
- o.p=u.vp*vec4f(w,1.0);o.w=w;
- let a=m[0].xyz;let b=m[1].xyz;let c=m[2].xyz;
- o.n=normalize(a*(n.x/dot(a,a))+b*(n.y/dot(b,b))+c*(n.z/dot(c,c)));
- o.c=ins[i].c;o.mt=vec3f(m[0].w,m[1].w,m[2].w);
- let l=u.lvp*vec4f(w,1.0);o.lp=l.xyz;return o;}
-@vertex fn vsS(@location(0) p:vec3f,@builtin(instance_index) i:u32)->@builtin(position) vec4f{return u.vp*vec4f(wp(i,p),1.0);}
-fn hsh(p:vec3f)->f32{var q=fract(p*.3183099+vec3f(.1,.2,.3));q*=17.0;return fract(q.x*q.y*q.z*(q.x+q.y+q.z));}
-fn env(r:vec3f)->vec3f{
- let t=clamp(r.y*.5+.5,0.,1.);
- var c=mix(vec3f(.05,.04,.08),vec3f(.35,.38,.55),pow(t,1.5));
- c+=vec3f(3.,2.8,2.6)*pow(max(dot(r,normalize(vec3f(.4,.9,.5))),0.),60.);
- c+=vec3f(.8,1.,1.6)*pow(max(dot(r,normalize(vec3f(-.7,.3,.6))),0.),30.);
- return c;}
-fn shadow(lp:vec3f,nl:f32)->f32{
- let uv=vec2f(lp.x*.5+.5,1.-(lp.y*.5+.5));
- if(any(uv<vec2f(0.))||any(uv>vec2f(1.))||lp.z>1.){return 1.;}
- let o=1./f32(textureDimensions(sm).x);var s=0.;
- for(var x=-1;x<=1;x++){for(var y=-1;y<=1;y++){s+=textureSampleCompareLevel(sm,ss,uv+vec2f(f32(x),f32(y))*o*1.3,lp.z-.0012-.004*(1.-nl));}}
+let qs=1,R;
+const SM=2048,VS=`#version 300 es
+precision highp float;precision highp int;
+layout(location=0) in vec3 p;layout(location=1) in vec3 nr;
+uniform mat4 uVP,uLVP;uniform int uBase;uniform highp sampler2D uIns;
+out vec3 vn,vw,mt,lp;out vec4 vc;
+void main(){
+ int k=uBase+gl_InstanceID;ivec2 q=ivec2((k%100)*5,k/100);
+ vec4 a=texelFetch(uIns,q,0),b=texelFetch(uIns,q+ivec2(1,0),0),c=texelFetch(uIns,q+ivec2(2,0),0),d=texelFetch(uIns,q+ivec2(3,0),0);
+ vec3 w=a.xyz*p.x+b.xyz*p.y+c.xyz*p.z+d.xyz;
+ vw=w;vn=normalize(a.xyz*(nr.x/dot(a.xyz,a.xyz))+b.xyz*(nr.y/dot(b.xyz,b.xyz))+c.xyz*(nr.z/dot(c.xyz,c.xyz)));
+ vc=texelFetch(uIns,q+ivec2(4,0),0);mt=vec3(a.w,b.w,c.w);lp=(uLVP*vec4(w,1.)).xyz;
+ gl_Position=uVP*vec4(w,1.);gl_Position.z=2.*gl_Position.z-gl_Position.w;}`,
+FS=`#version 300 es
+precision highp float;precision highp sampler2DShadow;
+uniform vec3 uCam;uniform sampler2DShadow sm;
+in vec3 vn,vw,mt,lp;in vec4 vc;out vec4 o;
+float hsh(vec3 p){vec3 q=fract(p*.3183099+vec3(.1,.2,.3));q*=17.;return fract(q.x*q.y*q.z*(q.x+q.y+q.z));}
+vec3 env(vec3 r){float t=clamp(r.y*.5+.5,0.,1.);
+ vec3 c=mix(vec3(.05,.04,.08),vec3(.35,.38,.55),pow(t,1.5));
+ c+=vec3(3.,2.8,2.6)*pow(max(dot(r,normalize(vec3(.4,.9,.5))),0.),60.);
+ c+=vec3(.8,1.,1.6)*pow(max(dot(r,normalize(vec3(-.7,.3,.6))),0.),30.);return c;}
+float shadow(float nl){vec2 uv=lp.xy*.5+.5;
+ if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)))||lp.z>1.)return 1.;
+ float t=1./float(textureSize(sm,0).x),s=0.;
+ for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)s+=texture(sm,vec3(uv+vec2(x,y)*t*1.3,lp.z-.0012-.004*(1.-nl)));
  return s/9.;}
-fn aces(x:vec3f)->vec3f{return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),vec3f(0.),vec3f(1.));}
-@fragment fn fs(v:V)->@location(0) vec4f{
- var n=normalize(v.n);let rough=v.mt.x;let met=v.mt.y;let fz=v.mt.z;
- let E=normalize(u.cam.xyz-v.w);
- let alb=pow(v.c.rgb,vec3f(2.2));
- if(met<0.){return vec4f(pow(aces(alb*-met),vec3f(1./2.2)),v.c.a);}
- if(fz>.01){n=normalize(n+(vec3f(hsh(v.w*47.),hsh(v.w*47.+3.),hsh(v.w*47.+7.))-.5)*.5*fz);}
- let L=normalize(vec3f(7.,15.5,9.));
- let ndl=max(dot(n,L),0.);let ndv=max(dot(n,E),.001);
- let H=normalize(L+E);let ndh=max(dot(n,H),0.);
- let a=max(rough*rough,.02);let a2=a*a;
- let dd=ndh*ndh*(a2-1.)+1.;let D=a2/(3.14159*dd*dd);
- let f0=mix(vec3f(.04),alb,met);
- let F=f0+(1.-f0)*pow(1.-max(dot(H,E),0.),5.);
- let k=(rough+1.)*(rough+1.)/8.;
- let G=(ndl/(ndl*(1.-k)+k))*(ndv/(ndv*(1.-k)+k));
- let spec=D*G*F/(4.*ndl*ndv+.001);
- let sh=shadow(v.lp,ndl);
- var col=(alb*(1.-met)/3.14159+spec)*vec3f(3.2,2.9,2.5)*ndl*sh;
- let amb=mix(vec3f(.10,.08,.14),vec3f(.30,.32,.42),n.y*.5+.5);
- let ao=mix(.55,1.,smoothstep(0.,1.1,v.w.y+.2));
- let Rf=reflect(-E,n);
- let Fr=f0+(max(vec3f(1.-rough),f0)-f0)*pow(1.-ndv,5.);
+vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
+void main(){
+ vec3 n=normalize(vn);float rough=mt.x,met=mt.y,fz=mt.z;
+ vec3 E=normalize(uCam-vw),alb=pow(vc.rgb,vec3(2.2));
+ if(met<0.){o=vec4(pow(aces(alb*-met),vec3(1./2.2)),vc.a);return;}
+ if(fz>.01)n=normalize(n+(vec3(hsh(vw*47.),hsh(vw*47.+3.),hsh(vw*47.+7.))-.5)*.5*fz);
+ vec3 L=normalize(vec3(7.,15.5,9.)),H=normalize(L+E);
+ float ndl=max(dot(n,L),0.),ndv=max(dot(n,E),.001),ndh=max(dot(n,H),0.);
+ float a=max(rough*rough,.02),a2=a*a,dd=ndh*ndh*(a2-1.)+1.,D=a2/(3.14159*dd*dd);
+ vec3 f0=mix(vec3(.04),alb,met),F=f0+(1.-f0)*pow(1.-max(dot(H,E),0.),5.);
+ float k=(rough+1.)*(rough+1.)/8.,G=(ndl/(ndl*(1.-k)+k))*(ndv/(ndv*(1.-k)+k));
+ vec3 spec=D*G*F/(4.*ndl*ndv+.001);
+ vec3 col=(alb*(1.-met)/3.14159+spec)*vec3(3.2,2.9,2.5)*ndl*shadow(ndl);
+ vec3 amb=mix(vec3(.10,.08,.14),vec3(.30,.32,.42),n.y*.5+.5);
+ float ao=mix(.55,1.,smoothstep(0.,1.1,vw.y+.2));
+ vec3 Rf=reflect(-E,n),Fr=f0+(max(vec3(1.-rough),f0)-f0)*pow(1.-ndv,5.);
  col+=(alb*(1.-met)*amb+env(Rf)*Fr*(1.-rough*.85)*(.4+.6*ao))*ao;
- let Lf=normalize(vec3f(-.6,.3,.7));
- col+=alb*(1.-met)*max(dot(n,Lf),0.)*vec3f(.35,.42,.6)*.5;
+ col+=alb*(1.-met)*max(dot(n,normalize(vec3(-.6,.3,.7))),0.)*vec3(.35,.42,.6)*.5;
  col+=fz*alb*pow(1.-ndv,2.5)*.35;
- var ao2=v.c.a;
- if(rough<.08&&v.c.a<.5){let fr=pow(1.-ndv,3.);col=env(Rf)*(.25+fr)*.8;ao2=.07+fr*.5;}
- return vec4f(pow(aces(col),vec3f(1./2.2)),ao2);}`});
-const VBL=[{arrayStride:24,attributes:[{shaderLocation:0,offset:0,format:'float32x3'},{shaderLocation:1,offset:12,format:'float32x3'}]}];
-const pS=dev.createRenderPipeline({layout:'auto',vertex:{module:sh2,entryPoint:'vsS',buffers:VBL},primitive:{cullMode:'none'},depthStencil:{format:'depth32float',depthWriteEnabled:true,depthCompare:'less',depthBias:2,depthBiasSlopeScale:2}});
-const mk=gl=>dev.createRenderPipeline({layout:'auto',multisample:{count:4},vertex:{module:sh2,entryPoint:'vs',buffers:[{arrayStride:24,attributes:[{shaderLocation:0,offset:0,format:'float32x3'},{shaderLocation:1,offset:12,format:'float32x3'}]}]},
- fragment:{module:sh2,entryPoint:'fs',targets:[{format:fmt,blend:gl?{color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha'}}:undefined}]},
- primitive:{cullMode:'none'},depthStencil:{format:'depth24plus',depthWriteEnabled:!gl,depthCompare:'less'}});
-const pO=mk(false),pG=mk(true),MAXI=2000;
-const ub=dev.createBuffer({size:160,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
-const ib=dev.createBuffer({size:MAXI*80,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
-const bg=p=>dev.createBindGroup({layout:p.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:{buffer:ib}},{binding:2,resource:shTex.createView()},{binding:3,resource:cmp}]}),bgS=dev.createBindGroup({layout:pS.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:ub2}},{binding:1,resource:{buffer:ib}}]});
-const bgO=bg(pO),bgG=bg(pG),inst=new Float32Array(MAXI*20);
-let depth,qs=1,msT,msV;
-function resize(){const d=Math.min(devicePixelRatio||1,2)*qs;cv.width=Math.max(1,innerWidth*d|0);cv.height=Math.max(1,innerHeight*d|0);depth?.destroy();msT?.destroy();depth=dev.createTexture({size:[cv.width,cv.height],format:'depth24plus',sampleCount:4,usage:GPUTextureUsage.RENDER_ATTACHMENT});msT=dev.createTexture({size:[cv.width,cv.height],format:fmt,sampleCount:4,usage:GPUTextureUsage.RENDER_ATTACHMENT});msV=msT.createView()}
+ float al=vc.a;
+ if(rough<.08&&vc.a<.5){float fr=pow(1.-ndv,3.);col=env(Rf)*(.25+fr)*.8;al=.07+fr*.5;}
+ o=vec4(pow(aces(col),vec3(1./2.2)),al);}`;
+const prog=fs=>{const p=gl.createProgram();for(const[t,src]of[[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(t);gl.shaderSource(h,src);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));const u={};for(const k of['uVP','uLVP','uBase','uIns','uCam','sm'])u[k]=gl.getUniformLocation(p,k);return{p,u}};
+const main=prog(FS),shd=prog(`#version 300 es
+precision highp float;void main(){}`);
+const mesh=([v,i])=>{const va=gl.createVertexArray();gl.bindVertexArray(va);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);for(const k of[0,1]){gl.enableVertexAttribArray(k);gl.vertexAttribPointer(k,3,gl.FLOAT,false,24,k*12)}gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(i),gl.STATIC_DRAW);gl.bindVertexArray(null);return{va,n:i.length}};
+const CUBE=mesh(mkCube()),SPH=mesh(mkSph());
+const tex=(unit,f,w,h,filter)=>{const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,f,w,h);for(const k of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,filter);for(const k of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);return t};
+tex(0,gl.RGBA32F,500,MAXI/100,gl.NEAREST);
+const shTex=tex(1,gl.DEPTH_COMPONENT32F,SM,SM,gl.LINEAR),fb=gl.createFramebuffer();
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_FUNC,gl.LESS);
+gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,shTex,0);gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
+const put=(m,u,count,base)=>{if(!count)return;gl.bindVertexArray(m.va);gl.uniform1i(u.uBase,base);gl.drawElementsInstanced(gl.TRIANGLES,m.n,gl.UNSIGNED_SHORT,0,count)};
+R={resize(){},draw(vp,eye,n,o){
+ gl.activeTexture(gl.TEXTURE0);if(o)gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,500,Math.ceil(o/2000),gl.RGBA,gl.FLOAT,inst);
+ gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);gl.depthMask(true);gl.disable(gl.BLEND);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,SM,SM);gl.clear(gl.DEPTH_BUFFER_BIT);
+ gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(2,2);
+ gl.useProgram(shd.p);gl.uniform1i(shd.u.uIns,0);gl.uniformMatrix4fv(shd.u.uVP,false,LVP);
+ put(CUBE,shd.u,n[0],0);put(SPH,shd.u,n[1],n[0]);
+ gl.disable(gl.POLYGON_OFFSET_FILL);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);
+ gl.clearColor(.07,.05,.13,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ const u=main.u;gl.useProgram(main.p);gl.uniform1i(u.uIns,0);gl.uniform1i(u.sm,1);gl.uniformMatrix4fv(u.uVP,false,vp);gl.uniformMatrix4fv(u.uLVP,false,LVP);gl.uniform3fv(u.uCam,eye);
+ put(CUBE,u,n[0],0);put(SPH,u,n[1],n[0]);put(CUBE,u,n[3],n[0]+n[1]+n[2]);
+ gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+ put(CUBE,u,n[2],n[0]+n[1]);
+}};
+function resize(){const d=Math.min(devicePixelRatio||1,2)*qs;cv.width=Math.max(1,innerWidth*d|0);cv.height=Math.max(1,innerHeight*d|0);R.resize()}
 addEventListener('resize',resize);addEventListener('orientationchange',()=>setTimeout(resize,100));if(window.visualViewport)visualViewport.addEventListener('resize',resize);resize();
 
 /* ---------- 사운드·저장·알림 ---------- */
@@ -461,21 +455,10 @@ function frame(now){const raw=now-last,dt=Math.min(.033,raw/1000);last=now;fa+=M
  const asp=cv.width/cv.height,d=Math.max(19.5,12.8/asp)*cam.zoom,cp=Math.cos(cam.pitch);
  const eye=[d*Math.sin(cam.yaw)*cp,1.9+d*Math.sin(cam.pitch),d*Math.cos(cam.yaw)*cp];
  const vp=mul(persp(Math.PI/4,asp,.5,100),look(eye,[0,1.9,0]));
- dev.queue.writeBuffer(ub,0,vp);dev.queue.writeBuffer(ub,64,new Float32Array([...eye,1]));dev.queue.writeBuffer(ub,80,LVP);
- dev.queue.writeBuffer(ib,0,inst,0,o);
- const enc=dev.createCommandEncoder();
- {const sp=enc.beginRenderPass({colorAttachments:[],depthStencilAttachment:{view:shTex.createView(),depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}});
- sp.setPipeline(pS);sp.setBindGroup(0,bgS);sp.setVertexBuffer(0,CUBE.vb);sp.setIndexBuffer(CUBE.ib,'uint16');sp.drawIndexed(CUBE.n,n[0],0,0,0);
- sp.setVertexBuffer(0,SPH.vb);sp.setIndexBuffer(SPH.ib,'uint16');sp.drawIndexed(SPH.n,n[1],0,0,n[0]);sp.end()}
- const p=enc.beginRenderPass({colorAttachments:[{view:msV,resolveTarget:ctx.getCurrentTexture().createView(),clearValue:{r:.07,g:.05,b:.13,a:1},loadOp:'clear',storeOp:'store'}],depthStencilAttachment:{view:depth.createView(),depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}});
- p.setPipeline(pO);p.setBindGroup(0,bgO);
- p.setVertexBuffer(0,CUBE.vb);p.setIndexBuffer(CUBE.ib,'uint16');p.drawIndexed(CUBE.n,n[0],0,0,0);
- p.setVertexBuffer(0,SPH.vb);p.setIndexBuffer(SPH.ib,'uint16');p.drawIndexed(SPH.n,n[1],0,0,n[0]);
- p.setVertexBuffer(0,CUBE.vb);p.setIndexBuffer(CUBE.ib,'uint16');p.drawIndexed(CUBE.n,n[3],0,0,n[0]+n[1]+n[2]);p.setPipeline(pG);p.setBindGroup(0,bgG);
- p.setVertexBuffer(0,CUBE.vb);p.setIndexBuffer(CUBE.ib,'uint16');p.drawIndexed(CUBE.n,n[2],0,0,n[0]+n[1]);
- p.end();dev.queue.submit([enc.finish()]);requestAnimationFrame(frame)}
+ R.draw(vp,eye,n,o);
+ requestAnimationFrame(frame)}
 setDif(dif);reset();over=true;hud();$('ovt').textContent='Claw Machine';$('ovp').textContent='집게로 인형을 출구까지 옮겨 보세요';chips([]);$('ovn').textContent=(best?'최고 '+best+'점\n':'')+'조작 방법은 ⏸ 일시정지 화면의 도움말에서';$('ovb').textContent='시작';$('ov').style.display='grid';requestAnimationFrame(frame);
-}catch(e){console.error(e);$('ovt').textContent='WebGPU를 사용할 수 없습니다';$('ovp').textContent='Chrome·Edge 113+ 또는 Safari 18+ 등 WebGPU 지원 브라우저에서 열어 주세요.';$('ovb').style.display='none';$('ov').style.display='grid'}})();
+}catch(e){console.error(e);$('ovt').textContent='3D 그래픽을 사용할 수 없습니다';$('ovp').textContent='WebGL2를 지원하는 브라우저에서 열어 주세요.';$('ovb').style.display='none';$('ov').style.display='grid'}})();
 </script>
 </body>
 </html>
