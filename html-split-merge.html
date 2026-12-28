@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HTML 분리·합치기</title>
+<meta name="claude:search" content="단일 HTML 파일을 HTML, CSS, JS 파일로 분리하고 다시 하나로 합치는 도구. 파일을 끌어다 놓거나 코드를 붙여넣고 결과를 복사하거나 저장한다. HTML splitter and merger.">
+<style>
+:root{color-scheme:light;--bg:#f3f5f8;--card:#fff;--ink:#0f1b2d;--sub:#44536a;--line:#c3ccd9;--nav:#0f2a4a;--act:#1352a8;--h:#c2461c;--c:#1668c4;--j:#8a6500;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1623;--card:#182233;--ink:#f0f4fa;--sub:#b3c0d4;--line:#3a4860;--nav:#0a1d35;--act:#2f6fd0;--h:#f58a63;--c:#6db0f7;--j:#e8c04a}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1623;--card:#182233;--ink:#f0f4fa;--sub:#b3c0d4;--line:#3a4860;--nav:#0a1d35;--act:#2f6fd0;--h:#f58a63;--c:#6db0f7;--j:#e8c04a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;-webkit-text-size-adjust:100%}
+header{background:var(--nav);color:#fff;border-bottom:3px solid var(--act)}
+header h1,main{max-width:1600px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+h1{font-size:20px;padding-top:14px;padding-bottom:14px}
+main{padding-top:12px;padding-bottom:24px}
+button,.file{font-family:inherit;font-size:15px;font-weight:600;line-height:1.2;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:4px;padding:8px 16px;cursor:pointer}
+button.on,button.main{background:var(--act);border-color:var(--act);color:#fff}
+button:focus-visible,.file:focus-within,textarea:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.file input{position:absolute;opacity:0;width:1px}
+.grid{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.pane{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--k);border-radius:4px;padding:12px;min-width:0}
+.pane .row{margin:0 0 8px;justify-content:space-between}
+textarea{width:100%;height:clamp(180px,32vh,420px);resize:vertical;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:10px;font:14px/1.6 ui-monospace,Consolas,monospace;white-space:pre}
+#msg{background:var(--card);border-left:4px solid var(--act);padding:8px 12px;color:var(--sub);white-space:pre-line}
+[hidden]{display:none!important}
+@media(max-width:599px){.row>button,.row>.file{flex:1 1 40%}textarea{font-size:16px}}
+@media(min-width:900px),(orientation:landscape) and (min-width:700px){.grid{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}}
+@media(orientation:landscape) and (max-height:500px){h1{font-size:18px;padding-top:6px;padding-bottom:6px}textarea{height:55vh;min-height:140px}}
+.tabs{display:flex;border-bottom:2px solid var(--line);margin-bottom:12px}
+.tabs button{flex:1;max-width:240px;border:0;border-bottom:4px solid transparent;border-radius:0;background:transparent;color:var(--sub)}
+.tabs button.on{background:var(--card);color:var(--ink);border-bottom-color:var(--act)}
+#clr{margin-left:auto}
+.opt{display:inline-flex;gap:6px;align-items:center;min-height:44px}
+.item{display:flex;gap:6px;align-items:center;margin:4px 0}
+.item span{flex:1;min-width:0;overflow-wrap:anywhere}
+.item button{min-width:44px;padding:4px}
+</style>
+</head>
+<body>
+<header><h1>HTML 분리·합치기</h1></header>
+<main>
+<nav class="tabs" aria-label="작업 선택">
+  <button id="tS" class="on">파일 분리</button>
+  <button id="tM">파일 합치기</button>
+</nav>
+<div class="row">
+  <label class="file">① 파일 열기<input id="pick" type="file" multiple></label>
+  <button id="run" class="main">② 분리 실행</button>
+  <label id="eachL" class="opt"><input id="each" type="checkbox" checked>실행 순서 보존</label>
+  <button id="zip" hidden>ZIP으로 저장</button>
+  <button id="clr">모두 지우기</button>
+</div>
+<p id="msg" role="status">HTML 파일을 화면에 끌어다 놓거나 코드를 붙여넣으세요.</p>
+<div id="list"></div>
+<div class="grid" id="in"></div>
+<div class="grid" id="out" style="margin-top:12px"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const T={full:['입력 HTML','index.html','--h'],html:['HTML','index.html','--h'],css:['CSS','style.css','--c'],js:['JS','script.js','--j']};
+let mode='split',dl=null,cssFiles=[],jsFiles=[];
+const inClaude=!!window.claude?.use;
+if(inClaude)claude.use('downloads').then(d=>dl=d);
+const say=t=>$('msg').textContent=t;
+
+function pane(box,key,id,name){
+  const [label,def,color]=T[key],d=document.createElement('div');
+  name=name||def;
+  d.className='pane';d.style.setProperty('--k',`var(${color})`);
+  d.innerHTML=`<div class="row"><b></b><span><button>복사</button> <button>저장</button></span></div><textarea id="${id}" spellcheck="false"></textarea>`;
+  const [cp,sv]=d.querySelectorAll('button'),ta=d.querySelector('textarea'),title=box==='out'?name:label;
+  d.querySelector('b').textContent=title;ta.setAttribute('aria-label',title);
+  cp.onclick=async()=>{
+    try{await navigator.clipboard.writeText(ta.value)}
+    catch{ta.select();if(!document.execCommand('copy'))return say('직접 복사해 주세요 (Ctrl+C).')}
+    say(title+' 복사했습니다.');
+  };
+  sv.onclick=()=>ta.value?save(name,ta.value):say('저장할 내용이 없습니다.');
+  sv.hidden=inClaude&&(key==='css'||key==='js');
+  $(box).append(d);
+  return ta;
+}
+let outNames=[];
+function render(){
+  $('list').innerHTML='';
+  for(const [k,arr] of [['css',cssFiles],['js',jsFiles]])arr.forEach((f,i)=>{
+    const d=document.createElement('div');d.className='item';
+    d.innerHTML='<span></span><button aria-label="위로">↑</button><button aria-label="아래로">↓</button><button aria-label="삭제">✕</button>';
+    d.firstChild.textContent=`${k.toUpperCase()} ${i+1}. ${f.name}`;
+    const [up,down,del]=d.querySelectorAll('button');
+    const move=j=>{if(j<0||j>=arr.length)return;[arr[i],arr[j]]=[arr[j],arr[i]];refresh(k,arr)};
+    up.onclick=()=>move(i-1);down.onclick=()=>move(i+1);
+    del.onclick=()=>{arr.splice(i,1);refresh(k,arr)};
+    $('list').append(d);
+  });
+}
+function refresh(k,arr){
+  const t=$('i_'+k);
+  t.value=arr.map(f=>`/* ${f.name} */\n${f.text}`).join('\n\n');
+  t.oninput=()=>{arr.length=0;render()};
+  $('oFull').value='';render();
+}
+function setMode(m){
+  mode=m;$('in').innerHTML=$('out').innerHTML='';cssFiles=[];jsFiles=[];outNames=[];render();
+  $('eachL').hidden=m!=='split';
+  $('tS').className=m==='split'?'on':'';$('tM').className=m==='merge'?'on':'';
+  $('run').textContent=m==='split'?'② 분리 실행':'② 합치기 실행';$('zip').hidden=true;
+  if(m==='split')pane('in','full','iFull');
+  else{['html','css','js'].forEach(k=>pane('in',k,'i_'+k));pane('out','full','oFull')}
+  say(m==='split'?'HTML 파일을 화면에 끌어다 놓거나 코드를 붙여넣으세요.':'HTML·CSS·JS 파일을 한꺼번에 끌어다 놓거나 붙여넣으세요. HTML에 링크된 파일은 HTML의 순서를, 나머지는 목록 순서를 따릅니다.');
+}
+
+const BLOCK=/<!--[\s\S]*?-->|<(script|style)\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/\1\s*>/gi;
+const attr=(a,n)=>{const m=a.match(new RegExp('(?:^|\\s)'+n+'\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))','i'));return m?m[1]??m[2]??m[3]:null};
+const isJs=a=>attr(a,'src')===null&&/^(|text\/javascript|application\/javascript)$/i.test(attr(a,'type')||'');
+
+function split(src,each){
+  const total={css:0,js:0};let lastJs=-1,kept=0;
+  for(const m of src.matchAll(BLOCK)){
+    const tag=m[1]?.toLowerCase();
+    if(!m[3]?.trim())continue;
+    if(tag==='style')total.css++;
+    else if(tag==='script'){if(isJs(m[2])){total.js++;lastJs=m.index}else if(attr(m[2],'src')===null)kept++}
+  }
+  const css=[],js=[];
+  const used=new Set([...src.matchAll(/(?:href|src)\s*=\s*["']?([^"'\s>?#]+)/gi)].map(m=>m[1].split('/').pop()));
+  const name=(base,ext,n,all)=>{let f=each&&all>1?`${base}-${n}.${ext}`:`${base}.${ext}`;while(used.has(f))f='inline-'+f;return f};
+  const html=src.replace(BLOCK,(all,tag,a,body,pos)=>{
+    if(!tag||!body.trim())return all;
+    if(tag.toLowerCase()==='style'){
+      const media=attr(a,'media');
+      css.push(media&&!each?`@media ${media} {\n${body.trim()}\n}`:body.trim());
+      if(!each&&css.length>1)return'';
+      return `<link rel="stylesheet" href="${name('style','css',css.length,total.css)}"${each&&media?` media="${media}"`:''}>`;
+    }
+    if(!isJs(a))return all;
+    js.push(body.trim());
+    return each||pos===lastJs?`<script src="${name('script','js',js.length,total.js)}"><\/script>`:'';
+  });
+  const files=[['index.html',html]];
+  if(each){
+    css.forEach((c,i)=>files.push([name('style','css',i+1,total.css),c]));
+    js.forEach((c,i)=>files.push([name('script','js',i+1,total.js),c]));
+  }else{
+    if(css.length)files.push([name('style','css'),css.join('\n\n')]);
+    if(js.length)files.push([name('script','js'),js.join('\n;\n')]);
+  }
+  return {files,n:[css.length,js.length],kept};
+}
+
+function merge(html,css,js){
+  const notes=[],tail=[];
+  const local=u=>u&&!/^(https?:)?\/\/|^data:/i.test(u)?u.split(/[?#]/)[0].split('/').pop():null;
+  const style=c=>`<style>\n${c.replace(/<\/style/gi,'<\\/style')}\n</style>`;
+  const script=(c,type='')=>`<script${type}>\n${c.replace(/<\/script/gi,'<\\/script').replace(/<!--/g,'<\\!--')}\n<\/script>`;
+  const take=(list,name)=>{const i=list.findIndex(f=>f.name===name);return i<0?null:list.splice(i,1)[0].text};
+  const cl=[...css],jl=[...js];
+  let out=html.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>|<link\b[^>]*>/gi,t=>{
+    if(!/^<link/i.test(t)||!/stylesheet/i.test(attr(t.slice(5,-1),'rel')||''))return t;
+    const n=local(attr(t.slice(5,-1),'href'));if(!n)return t;
+    const c=take(cl,n);
+    if(c===null){notes.push(n+' 파일이 없어 링크를 그대로 두었습니다.');return t}
+    const media=attr(t.slice(5,-1),'media');
+    return media?style(c).replace('<style>',`<style media="${media}">`):style(c);
+  });
+  out=out.replace(BLOCK,(all,tag,a)=>{
+    if(tag?.toLowerCase()!=='script')return all;
+    const n=local(attr(a,'src'));if(!n)return all;
+    const c=take(jl,n);
+    if(c===null){notes.push(n+' 파일이 없어 태그를 그대로 두었습니다.');return all}
+    const type=attr(a,'type')==='module'?' type="module"':'';
+    if(!type&&/\bdefer\b/i.test(a)){tail.push(script(c));return''}
+    return script(c,type);
+  });
+  const before=(tag,add)=>{const i=out.toLowerCase().lastIndexOf(tag);out=i<0?out+'\n'+add:out.slice(0,i)+add+'\n'+out.slice(i)};
+  if(cl.length)before('</head>',cl.map(f=>style(f.text)).join('\n'));
+  tail.push(...jl.map(f=>script(f.text)));
+  if(tail.length)before('</body>',tail.join('\n'));
+  return {out,notes};
+}
+
+const outputs=()=>outNames.map((n,i)=>[n,$('o'+i).value]);
+$('run').onclick=()=>{
+  if(mode==='split'){
+    const src=$('iFull').value;if(!src.trim())return say('분리할 HTML을 먼저 넣으세요.');
+    const r=split(src,$('each').checked);
+    $('out').innerHTML='';outNames=r.files.map(f=>f[0]);
+    r.files.forEach(([n,text],i)=>pane('out',n.endsWith('.css')?'css':n.endsWith('.js')?'js':'html','o'+i,n).value=text);
+    $('zip').hidden=false;
+    say(`style 태그 ${r.n[0]}개, 인라인 script 태그 ${r.n[1]}개를 분리했습니다.`+(!$('each').checked&&r.n[1]>1?'\n스크립트를 하나로 모아 실행 순서가 달라질 수 있습니다.':'')+(r.kept?`\nmodule·JSON 등 ${r.kept}개는 HTML에 남겼습니다.`:''));
+  }else{
+    const html=$('i_html').value;if(!html.trim())return say('합치려면 HTML이 필요합니다.');
+    const list=(files,k,name)=>files.length?files:$('i_'+k).value.trim()?[{name,text:$('i_'+k).value}]:[];
+    const r=merge(html,list(cssFiles,'css','style.css'),list(jsFiles,'js','script.js'));
+    $('oFull').value=r.out;say(['하나로 합쳤습니다.',...r.notes].join('\n'));
+  }
+};
+// UTF-8이 아니면 EUC-KR(CP949)로 읽습니다.
+function decode(buf){
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}
+  catch{return new TextDecoder('euc-kr').decode(buf)}
+}
+async function load(files){
+  const list=await Promise.all([...files].map(async f=>({name:f.name,text:decode(await f.arrayBuffer())})));
+  const htmls=list.filter(f=>/\.html?$/i.test(f.name));
+  const html=htmls.find(f=>/^index\.html?$/i.test(f.name))||htmls[0];
+  const assets=list.some(f=>/\.(css|m?js)$/i.test(f.name));
+  const other=list.filter(f=>!/\.(html?|css|m?js)$/i.test(f.name));
+  const info=[];
+  for(const [label,re] of [['HTML',/\.html?$/i],['CSS',/\.css$/i],['JS',/\.m?js$/i]]){
+    const names=list.filter(f=>re.test(f.name)).map(f=>f.name);
+    if(names.length)info.push(`${label} ${names.length}개: ${names.join(', ')}`);
+  }
+  if(htmls.length>1)info.push(`HTML은 ${html.name} 하나만 사용합니다.`);
+  if(other.length)info.push('지원하지 않아 제외: '+other.map(f=>f.name).join(', '));
+  if(mode==='split'&&!assets){
+    if(!html)return say(info.join('\n')||'불러올 파일이 없습니다.');
+    $('iFull').value=html.text;$('run').click();
+    say(info.join('\n')+'\n'+$('msg').textContent);return;
+  }
+  if(mode==='split'){
+    const typed=$('iFull').value;
+    setMode('merge');
+    $('i_html').value=typed;
+  }
+  if(html)$('i_html').value=html.text;
+  for(const [k,re] of [['css',/\.css$/i],['js',/\.m?js$/i]]){
+    const got=list.filter(f=>re.test(f.name));if(!got.length)continue;
+    const arr=k==='css'?cssFiles:jsFiles;
+    got.forEach(f=>{const i=arr.findIndex(x=>x.name===f.name);i<0?arr.push(f):arr[i]=f});
+    refresh(k,arr);
+  }
+  say(info.join('\n'));
+}
+
+function makeZip(files){
+  const enc=new TextEncoder(),parts=[],dir=[];let off=0;
+  const crc=b=>{let c=~0;for(const x of b){c^=x;for(let k=0;k<8;k++)c=c>>>1^(0xEDB88320&-(c&1))}return~c>>>0};
+  const rec=a=>{const b=[];for(const [v,n] of a)for(let i=0;i<n;i++)b.push(v>>>8*i&255);return new Uint8Array(b)};
+  for(const [name,text] of files){
+    const n=enc.encode(name),d=enc.encode(text);
+    const com=[[20,2],[0x800,2],[0,2],[0,2],[33,2],[crc(d),4],[d.length,4],[d.length,4],[n.length,2],[0,2]];
+    dir.push(rec([[0x02014b50,4],[20,2],...com,[0,2],[0,2],[0,2],[0,4],[off,4]]),n);
+    const h=rec([[0x04034b50,4],...com]);
+    parts.push(h,n,d);off+=h.length+n.length+d.length;
+  }
+  const size=dir.reduce((s,a)=>s+a.length,0);
+  return new Blob([...parts,...dir,rec([[0x06054b50,4],[0,4],[files.length,2],[files.length,2],[size,4],[off,4],[0,2]])]);
+}
+
+async function save(filename,data){
+  if(inClaude){
+    if(!dl)return say('여기서는 저장할 수 없습니다. 복사 버튼을 사용하세요.');
+    try{await dl.save({filename,data});say(filename+' 저장했습니다.')}
+    catch(e){say(e.code==='declined'?'저장을 취소했습니다.':'저장하지 못했습니다. 복사 버튼을 사용하세요.')}
+    return;
+  }
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([data]));a.download=filename;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+
+$('zip').onclick=()=>save('split.zip',makeZip(outputs()));
+$('tS').onclick=()=>setMode('split');
+$('tM').onclick=()=>setMode('merge');
+$('clr').onclick=()=>setMode(mode);
+$('pick').onchange=e=>{load(e.target.files);e.target.value=''};
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();if(e.dataTransfer.files.length)load(e.dataTransfer.files)});
+setMode('split');
+</script>
+</body>
+</html>
