@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>딸기 케이크 서프라이즈 박스</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:#2a1119;color:#ffe3ec;font-family:-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+canvas{-webkit-tap-highlight-color:transparent;outline:none;position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+#fx{pointer-events:none}
+header{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 10px calc(12px + env(safe-area-inset-left));pointer-events:none}
+h1{font-size:clamp(16px,4.5vmin,24px)}
+small{display:block;font-size:11px;opacity:.7;font-weight:400}
+button{pointer-events:auto;min-height:44px;border:1px solid #fff3;border-radius:14px;background:#2a1119b0;color:inherit;font:600 14px inherit;padding:0 14px;cursor:pointer;backdrop-filter:blur(8px)}
+#menu{position:fixed;right:calc(12px + env(safe-area-inset-right));top:calc(64px + env(safe-area-inset-top));display:grid;gap:8px;width:200px;max-height:calc(100% - 80px);overflow:auto;padding:10px;border-radius:18px;background:#2a1119e0}
+#menu[hidden]{display:none}
+#hint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));width:max-content;max-width:92%;text-align:center;padding:10px 18px;border-radius:30px;background:#2a1119b0;font-size:clamp(13px,3.6vmin,17px);font-weight:700;pointer-events:none}
+@media (max-height:500px){small{display:none}#hint{bottom:calc(6px + env(safe-area-inset-bottom));padding:6px 14px}#menu{grid-template-columns:1fr 1fr;width:300px}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas><canvas id="fx"></canvas>
+<header><h1>🍓 서프라이즈 선물상자<small>드래그 회전 · 휠/핀치 확대 · 우클릭/두 손가락 이동</small></h1><button id="mb" aria-label="메뉴">☰</button></header>
+<nav id="menu" hidden>
+<button id="bOpen">🎁 상자 열기/닫기</button><button id="bCut">🍰 조각 자르기/붙이기</button>
+<button id="bReset">⟲ 시점 초기화</button><button id="bAuto">⏯ 자동 회전</button>
+</nav>
+<div id="hint"></div>
+<script>
+const $=id=>document.getElementById(id),gl=$('gl').getContext('webgl2',{antialias:false,powerPreference:'high-performance'});
+const VS=`#version 300 es
+void main(){vec2 v=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(v*2.-1.,0,1);}`;
+const FS=`#version 300 es
+precision highp float;
+out vec4 O;
+uniform vec2 res;uniform vec3 ro,cu,cv,cw;uniform vec4 wall;uniform float lid,cake,cut,rotC,glow,tilt;
+#define CW .58
+mat2 R(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
+float hash(vec3 p){return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5);}
+float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ float a=mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y);
+ float b=mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+1.),f.x),f.y);return mix(a,b,f.z);}
+float box(vec3 p,vec3 b,float r){vec3 q=abs(p)-b+r;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.)-r;}
+float cyl(vec3 p,float r,float h,float e){vec2 d=vec2(length(p.xz)-r,abs(p.y)-h)+e;return min(max(d.x,d.y),0.)+length(max(d,0.))-e;}
+float torus(vec3 p,float a,float b){return length(vec2(length(p.xz)-a,p.y))-b;}
+vec3 bl,cq;float cf;
+float berry(vec3 p){float b=(.15-.04)/.22,a=sqrt(1.-b*b);p.y-=.11;vec2 q=vec2(length(p.xz),p.y);float k=dot(q,vec2(-b,a));
+ if(k<0.)return length(q)-.15;if(k>a*.22)return length(q-vec2(0,.22))-.04;return dot(q,vec2(a,b))-.15;}
+float rosette(vec3 p){float t=clamp(p.y/.3,0.,1.);float r=.15*pow(1.-t,.7)*(1.+.16*sin(atan(p.x,p.z)*7.+t*13.));
+ return max(length(p.xz)-r,max(-p.y,p.y-.3))*.55;}
+void add(inout vec2 h,float d,float id){if(d<h.x)h=vec2(d,id);}
+void piece(inout vec2 h,vec3 p,bool sl){
+ float w=dot(vec2(abs(p.x),p.z),vec2(cos(CW),-sin(CW)));
+ float body=cyl(p-vec3(0,.475,0),.75,.425,.025);
+ body=min(body,torus(p-vec3(0,.89,0),.72,.04));body=min(body,torus(p-vec3(0,.085,0),.735,.04));
+ float wd=sl?w:-w,d0=max(body,wd);if(d0<h.x){h=vec2(d0,5.);cq=p;cf=step(body-.003,wd);}
+ for(int i=0;i<(sl?1:5);i++){int j=sl?0:i;if(!sl&&i==0)continue;float a=float(j)*1.2566;vec3 q=p-vec3(sin(a)*.3,.885,cos(a)*.3);
+  float d=berry(q);if(d<h.x){h=vec2(d,6.);bl=q;}}
+ if(!sl){vec3 q=p-vec3(0,.89,0);float d=berry(q/1.15)*1.15;if(d<h.x){h=vec2(d,6.);bl=q;}}
+ for(int i=sl?0:1;i<(sl?1:7);i++){float a=float(i)*.8976;add(h,rosette(p-vec3(sin(a)*.59,.89,cos(a)*.59)),7.);}
+}
+vec3 cakeP(vec3 p){p.y-=.06-(1.-clamp(cake,0.,1.))*.3;p.xz=R(rotC)*p.xz;return p/max(cake,.001);}
+vec2 map(vec3 p){
+ vec2 h=vec2(p.y,1.); // 바닥은 흔들지 않음
+ p.xy=R(tilt)*p.xy;
+ add(h,box(p-vec3(0,.03,0),vec3(1,.03,1),.01),8.);
+ for(int i=0;i<4;i++){vec3 q=p;q.xz=R(float(i)*1.5708)*q.xz;q.z-=1.;q.y-=.03*sin(wall[i]);q.yz=R(wall[i])*q.yz;
+  add(h,box(q-vec3(0,.875,0),vec3(1.02,.875,.03),.012),2.);
+  add(h,box(q-vec3(0,.875,0),vec3(.13,.87,.042),.01),3.);}
+ if(lid<.99){vec3 q=p-vec3(0,1.8+lid*8.,0);
+  add(h,box(q,vec3(1.11,.23,1.11),.045),2.);
+  add(h,min(box(q,vec3(.135,.242,1.122),.02),box(q,vec3(1.122,.242,.135),.02)),3.);
+  vec3 b=q-vec3(0,.25,0);b.x=abs(b.x);
+  vec3 l=b-vec3(.41,.17,0);l.xy=R(.32)*l.xy;
+  float k=clamp(.65+l.x*1.1,.3,1.1);
+  float e=(length(l.xy/vec2(.42,.2*k))-1.)*.2*k;
+  add(h,(max(abs(e)-.022,abs(l.z)-.15)-.008)*.6,3.);
+  vec2 dir=normalize(vec2(.55,.75));float u=dot(b.xz,dir),v=dot(b.xz,vec2(dir.y,-dir.x));
+  float tail=max(abs(v)-(.075+.045*u),max(-u,u-.82-abs(v)*.8));
+  add(h,max(tail,abs(b.y-.015)-.016)*.8,3.);
+  add(h,box(b-vec3(0,.08,0),vec3(.12,.095,.14),.08),3.);}
+ if(cake>.02){
+  add(h,cyl(p-vec3(0,.085,0),.96,.025,.02),4.);
+  vec3 q=cakeP(p);float bd=cyl(q-vec3(0,.7,cut*.35),1.2,.75,0.);
+  if(bd<.5){vec2 c=vec2(9.,0);piece(c,q,false);piece(c,q-vec3(0,0,cut*.7),true);c.x*=cake;if(c.x<h.x)h=c;}
+  else h.x=min(h.x,bd*cake);
+ }
+ return h;
+}
+vec3 normal(vec3 p){vec2 e=vec2(1,-1)*.0015;return normalize(e.xyy*map(p+e.xyy).x+e.yyx*map(p+e.yyx).x+e.yxy*map(p+e.yxy).x+e.xxx*map(p+e.xxx).x);}
+float shadow(vec3 p,vec3 l){float s=1.,t=.02;for(int i=0;i<28;i++){float d=map(p+l*t).x;s=min(s,9.*d/t);t+=clamp(d,.025,.25);if(s<.01||t>4.)break;}return clamp(s,0.,1.);}
+float ao(vec3 p,vec3 n){float o=0.,w=1.;for(int i=1;i<=4;i++){float d=.045*float(i);o+=(d-map(p+n*d).x)*w;w*=.65;}return clamp(1.-3.*o,0.,1.);}
+vec3 env(vec3 d){vec3 c=mix(vec3(.16,.07,.08),vec3(.75,.66,.68),smoothstep(-.3,.8,d.y));
+ c+=vec3(2.6,2.3,2.)*smoothstep(.9,.97,dot(d,normalize(vec3(.5,.7,.5))));
+ c+=vec3(.8,.9,1.2)*smoothstep(.88,.97,dot(d,normalize(vec3(-.8,.35,-.2))));return c;}
+vec3 bg(){vec2 u=gl_FragCoord.xy/res-.5;return mix(vec3(.62,.3,.38),vec3(.12,.04,.07),smoothstep(0.,.85,length(u-vec2(0,.05))));}
+void main(){
+ vec2 u=(2.*gl_FragCoord.xy-res)/res.y*.36397;
+ vec3 rd=normalize(cw+u.x*cu+u.y*cv);
+ float tg=rd.y<0.?-ro.y/rd.y:1e3;
+ vec3 oc=ro-vec3(0,1,0);float B=dot(oc,rd),rad=max(3.8,lid<.99?lid*8.+3.:0.),disc=B*B-dot(oc,oc)+rad*rad;
+ float t=1e3,id=0.;
+ if(disc>0.){float s=max(-B-sqrt(disc),0.),far=min(-B+sqrt(disc),tg);
+  for(int i=0;i<120;i++){if(s>far)break;vec2 h=map(ro+rd*s);if(h.x<.0006*s){t=s;id=h.y;break;}s+=h.x*.9;}}
+ if(id<.5&&tg<1e3){t=tg;id=1.;}
+ vec3 col=bg();
+ if(id>.5){
+  vec3 p=ro+rd*t,n=id<1.5?vec3(0,1,0):normal(p);
+  map(p);vec3 lb=bl,q=cq;float cutFace=cf;
+  vec3 a=vec3(.8);float rough=.5,sss=0.,f0=.04;
+  vec3 tp=p;tp.xy=R(tilt)*tp.xy;
+  if(id<1.5){float wv=noise(p*38.)*.5+noise(vec3(p.x*140.,0,p.z*9.))*.5;a=vec3(.42,.16,.22)*(.85+.3*wv);rough=.85;}
+  else if(id<2.5||id>7.5){a=vec3(.82,.83,.86)*(.96+.07*noise(tp*60.));rough=.38;
+   bool rib=false;
+   if(lid<.99&&tp.y>1.56+lid*8.)rib=abs(tp.x)<.14||abs(tp.z)<.14;
+   else if(id<2.5)rib=min(abs(tp.x),abs(tp.z))<.13;
+   if(rib){a=vec3(.55,.005,.025);rough=.5;f0=.035;}}
+  else if(id<3.5){a=vec3(.55,.005,.025)*(.9+.2*noise(p*90.));rough=.48;f0=.04;}
+  else if(id<4.5){a=vec3(.86,.84,.8);rough=.08;f0=.05;
+   if(abs(length(tp.xz)-.9)<.012){a=vec3(.9,.62,.2);f0=.7;rough=.2;}}
+  else if(id<6.){
+   a=vec3(.93,.88,.78);rough=.55;sss=.25;
+   float r=length(q.xz),det=clamp(1.3-t/18.,.25,1.);
+   if(cutFace>.5&&r<.722&&q.y<.868){
+    float y=q.y-.05+(noise(q*13.)-.5)*.024+(noise(q*41.)-.5)*.008*det;
+    float big=noise(q*34.),fine=mix(.5,noise(q*105.),det);
+    bool creamL=(y>.2&&y<.32)||(y>.48&&y<.6)||y>.745;
+    if(!creamL){
+     a=mix(vec3(.84,.55,.17),vec3(.96,.76,.36),smoothstep(.25,.75,big*.55+fine*.45));
+     a*=1.-.38*smoothstep(.66,.82,noise(q*62.))*det;
+     float edge=min(min(abs(y-.2),abs(y-.32)),min(abs(y-.48),abs(y-.6)));edge=min(edge,abs(y-.745));
+     a=mix(a*vec3(.82,.66,.45),a,smoothstep(0.,.028,edge));
+     if(y<.022)a=vec3(.55,.27,.06)*(.8+.4*fine);
+     rough=.88;sss=.18;
+    }else{
+     a=vec3(.96,.92,.82)*(.95+.08*fine);rough=.45;sss=.35;
+     float ly=y<.4?.26:.54,off=y<.4?0.:.11;
+     for(int i=0;i<4;i++){
+      vec2 e=(vec2(r,y)-vec2(.08+off+float(i)*.21,ly))/vec2(.083,.056);
+      float m=length(e)+(noise(q*38.)-.5)*.16;
+      if(m<1.&&y<.7){
+       float ray=noise(vec3(atan(e.y,e.x)*7.,float(i),ly*9.));
+       a=mix(vec3(.96,.66,.55),vec3(.84,.12,.13),smoothstep(.2,.68,m+(ray-.5)*.45));
+       a=mix(a,vec3(.5,.004,.02),smoothstep(.74,.96,m));rough=.18;sss=.45;f0=.05;}
+      else if(m<1.18&&y<.7)a=mix(a,vec3(.93,.5,.48),(1.18-m)*2.5);
+     }
+    }
+    n=normalize(n+(vec3(noise(q*48.),noise(q*48.+7.),noise(q*48.+3.))-.5)*(creamL?.18:.85)*det);
+   }else n=normalize(n+(vec3(noise(q*22.),noise(q*22.+5.),noise(q*22.+9.))-.5)*.06);
+  }
+  else if(id<6.5){a=mix(vec3(.42,0,.012),vec3(.78,.03,.035),smoothstep(0.,.3,lb.y));rough=.2;sss=.35;f0=.06;
+   vec2 g=vec2(atan(lb.x,lb.z)*2.6,lb.y*22.);g.x+=.5*mod(floor(g.y),2.);vec2 f=fract(g)-.5;float d=length(f*vec2(1,1.3));
+   if(d<.17){a=vec3(.85,.55,.08);rough=.4;}else a*=.7+.3*smoothstep(.17,.45,d);
+   float sug=step(.8,hash(floor(lb*130.)))*smoothstep(.2,.36,lb.y);a=mix(a,vec3(.95),sug);rough=mix(rough,.8,sug);}
+  else{a=vec3(.95,.91,.83);rough=.5;sss=.3;}
+  vec3 L=normalize(vec3(.45,.85,.55)),V=-rd,H=normalize(L+V),P=p+n*.004;
+  float nl=max(dot(n,L),0.),nv=max(dot(n,V),.001),sh=shadow(P,L),oa=ao(p,n);
+  float m=max(rough*rough,.03),m2=m*m,nh=max(dot(n,H),0.),den=nh*nh*(m2-1.)+1.;
+  float F=f0+(1.-f0)*pow(1.-max(dot(V,H),0.),5.);
+  float sp=m2/(3.14159*den*den)*F/(4.*mix(nv,1.,m*.5)*mix(nl,1.,m*.5));
+  vec3 sun=vec3(2.3,2.1,1.9);
+  col=(a*(1.-F)/3.14159+min(sp,8.))*sun*nl*sh;
+  col+=a*mix(vec3(.2,.1,.1),vec3(.5,.48,.54),n.y*.5+.5)*oa;
+  col+=a*a*sss*(pow(clamp(dot(n,L)*.5+.5,0.,1.),2.)*.35)*(1.-nl*sh);
+  vec3 rf=reflect(rd,n);float Fe=f0+(1.-f0)*pow(1.-nv,5.);
+  col+=env(rf)*Fe*(1.-rough)*(1.-rough)*oa;
+  vec3 gv=vec3(0,1.6,0)-p;float gd=dot(gv,gv);
+  col+=a*vec3(1.,.55,.25)*glow*max(dot(n,normalize(gv)),0.)/(1.+gd*1.6)*.7*oa;
+  if(id<1.5)col=mix(col,pow(bg(),vec3(2.2)),smoothstep(4.,13.,length(p.xz)));
+ }else col=pow(col,vec3(2.2));
+ col=col*(2.51*col+.03)/(col*(2.43*col+.59)+.14);
+ col=pow(clamp(col,0.,1.),vec3(1./2.2));
+ col+=(hash(vec3(gl_FragCoord.xy,1))-.5)/255.;
+ O=vec4(col,1);
+}`;
+const hint=$('hint');let prog,U={};
+function init(){
+ prog=gl.createProgram();
+ for(const [type,src] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){
+  const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+  gl.attachShader(prog,s);
+ }
+ gl.linkProgram(prog);
+ if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
+ gl.useProgram(prog);
+ for(const k of 'res ro cu cv cw wall lid cake cut rotC glow tilt'.split(' '))U[k]=gl.getUniformLocation(prog,k);
+}
+try{if(!gl)throw Error('WebGL2 미지원');init()}catch(e){hint.textContent='이 기기에서 실행할 수 없어요: '+e.message;throw e}
+
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),seg=(p,a,b)=>clamp((p-a)/(b-a),0,1);
+const ease=t=>t<.5?4*t*t*t:1-(-2*t+2)**3/2,back=t=>1+2.70158*(t-1)**3+1.70158*(t-1)**2;
+const angle=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
+const add=(a,b,k)=>a.map((v,i)=>v+b[i]*k),norm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)};
+const C=$('gl'),fx=$('fx'),g=fx.getContext('2d');
+let W,H,theta=.6,phi=1.12,zoom=1,base=10,tgt=[0,.9,0],auto=false,cam;
+let open=0,p=0,cutT=0,cutP=0,rot=0,rotTo=0,shake=0,hold=null,msgT,conf=[],scale=.8,ema=16,n=0;
+const say=()=>hint.textContent=!open?'상자를 꾹 눌러 보세요 🎁':cutT?'🍰 한 조각 완성! 케이크를 꾹 누르면 붙어요':'🍓 짠! 케이크를 꾹 눌러 보세요 (상자를 꾹: 닫기)';
+say();
+function toggle(){if(open&&(cutT||cutP>0)){shake=1;hint.textContent='🍰 조각을 먼저 붙여야 닫을 수 있어요';return}open^=1;say()}
+function slice(){if(p<.98)return;cutT^=1;if(cutT)rotTo=rot+angle(theta+.35,rot);say()}
+function resize(){
+ W=innerWidth;H=innerHeight;const d=Math.min(devicePixelRatio,2);
+ fx.width=W*d;fx.height=H*d;g.setTransform(d,0,0,d,0,0);
+ base=Math.max(9.5,3.2/(.364*W/H));
+}
+addEventListener('resize',resize);resize();
+function camera(){
+ const d=base*zoom*(1-(W>H&&H>=500?.24:.14)*ease(p)),ro=add(tgt,[Math.sin(phi)*Math.sin(theta),Math.cos(phi),Math.sin(phi)*Math.cos(theta)],d);
+ const w=norm(add(tgt,ro,-1)),u=norm([-w[2],0,w[0]]),v=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]];
+ return cam={ro,u,v,w,d};
+}
+function hit(x,y){
+ const k=.36397*2/H,r=norm(add(add(cam.w,cam.u,(x-W/2)*k),cam.v,(H/2-y)*k)),o=.7*ease(cutP);
+ for(let t=0;t<60;t+=.04){
+  const q=add(cam.ro,r,t),X=Math.abs(q[0]),Y=q[1],Z=Math.abs(q[2]);
+  if(!open){if(X<1.14&&Z<1.14&&Y>=0&&Y<2.5)return'box';continue}
+  const cx=q[0]*Math.cos(rot)-q[2]*Math.sin(rot),cz=q[0]*Math.sin(rot)+q[2]*Math.cos(rot);
+  if(Y>.11&&Y<1.3&&(Math.hypot(cx,cz)<.8||(cz>o&&Math.hypot(cx,cz-o)<.8)))return'cake';
+  if(Y<=.11&&Y>-.05&&((X<1.05&&Z<2.8)||(Z<1.05&&X<2.8)))return'box';
+ }
+}
+function pan(dx,dy){const k=cam.d*.728/H;tgt=add(add(tgt,cam.u,-dx*k),cam.v,dy*k).map((v,i)=>clamp(v,i==1?-.5:-3,3))}
+const P=new Map(),HOLD=600;let moved,multi,pinch;
+C.onpointerdown=e=>{
+ $('menu').hidden=true;if(e.isPrimary)P.clear();
+ P.set(e.pointerId,[e.clientX,e.clientY]);C.setPointerCapture(e.pointerId);hold=null;
+ if(P.size==1){moved=0;multi=false;
+  const x=e.clientX,y=e.clientY,target=!e.button&&!e.shiftKey&&(p<.02||p>=.98)&&hit(x,y);
+  if(target)hold={x,y,t:performance.now(),fn:target=='cake'?slice:toggle};
+ }else{multi=true;const [a,b]=P.values();pinch=Math.hypot(a[0]-b[0],a[1]-b[1])}
+};
+C.onpointermove=e=>{
+ const o=P.get(e.pointerId);if(!o)return;
+ const dx=e.clientX-o[0],dy=e.clientY-o[1];o[0]=e.clientX;o[1]=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);
+ if(hold&&Math.hypot(e.clientX-hold.x,e.clientY-hold.y)>12)hold=null;
+ if(multi||(moved>12&&!hold))auto=false;
+ if(P.size==1){if(hold||moved<=12)return;if(e.buttons&6||e.shiftKey)pan(dx,dy);else{theta-=dx*.008;phi=clamp(phi-dy*.006,.15,1.5)}}
+ else{const [a,b]=P.values(),d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d)zoom=clamp(zoom*pinch/d,.35,2);pinch=d;pan(dx/2,dy/2)}
+};
+C.onpointerup=C.onpointercancel=e=>{
+ if(!P.delete(e.pointerId))return;
+ if(hold&&e.type=='pointerup'){shake=1;hint.textContent='꾹 눌러 주세요 👆';clearTimeout(msgT);msgT=setTimeout(say,1500)}
+ hold=null;
+};
+addEventListener('blur',()=>{P.clear();hold=null});
+C.onwheel=e=>{e.preventDefault();zoom=clamp(zoom*Math.exp(e.deltaY*.0012),.35,2)};
+C.oncontextmenu=e=>e.preventDefault();
+$('mb').onclick=()=>$('menu').hidden^=1;
+$('bOpen').onclick=toggle;
+$('bCut').onclick=()=>p<.98?hint.textContent='먼저 상자를 열어 주세요 🎁':slice();
+$('bReset').onclick=()=>{theta=.6;phi=1.12;zoom=1;tgt=[0,.9,0];auto=false};
+$('bAuto').onclick=()=>auto=!auto;
+C.addEventListener('webglcontextlost',e=>e.preventDefault());
+C.addEventListener('webglcontextrestored',init);
+
+let last=performance.now();
+function loop(now){
+ requestAnimationFrame(loop);
+ const ms=now-last,dt=Math.min(ms/1000,.05),prev=p;last=now;
+ p=clamp(p+(open?dt:-dt)/2.6,0,1);cutP=clamp(cutP+(cutT?dt:-dt)/2,0,1);
+ if(auto&&!P.size)theta+=dt*.2;
+ shake=Math.max(0,shake-dt*2.2);
+ if(cutT)rot+=angle(rotTo,rot)*Math.min(1,dt*5);
+ ema+=(Math.min(ms,100)-ema)*.05;
+ if(++n%30==0)scale=clamp(scale*(ema>28?.85:ema<19?1.08:1),.6,1);
+ const d=Math.min(devicePixelRatio,2)*scale;
+ const w=Math.round(W*d),h=Math.round(H*d);
+ if(C.width!=w||C.height!=h){C.width=w;C.height=h;gl.viewport(0,0,w,h)}
+ const c=camera();
+ gl.uniform2f(U.res,w,h);gl.uniform3fv(U.ro,c.ro);gl.uniform3fv(U.cu,c.u);gl.uniform3fv(U.cv,c.v);gl.uniform3fv(U.cw,c.w);
+ gl.uniform4fv(U.wall,[0,1,2,3].map(i=>back(seg(p,.25+i*.05,.65+i*.05))*1.52));
+ gl.uniform1f(U.lid,ease(seg(p,0,.4))+shake*.008*Math.abs(Math.sin(now*.03)));
+ gl.uniform1f(U.cake,1); // 케이크는 처음부터 상자 안에 있음
+ gl.uniform1f(U.cut,ease(cutP));gl.uniform1f(U.rotC,-rot);gl.uniform1f(U.glow,p);
+ gl.uniform1f(U.tilt,Math.sin(now*.06)*.05*shake);
+ gl.drawArrays(gl.TRIANGLES,0,3);
+ if(prev<.55&&p>=.55)for(let i=0;i<120;i++)conf.push({x:W/2,y:H*.5,vx:(Math.random()-.5)*W*.9,vy:-H*(.3+Math.random()*.8),a:Math.random()*6,c:`hsl(${Math.random()*360} 90% 68%)`});
+ g.clearRect(0,0,W,H);
+ conf=conf.filter(f=>f.y<H+20);
+ for(const f of conf){f.vy+=H*1.1*dt;f.vx*=.99;f.x+=f.vx*dt;f.y+=f.vy*dt;f.a+=dt*8;
+  g.save();g.translate(f.x,f.y);g.rotate(f.a);g.fillStyle=f.c;g.fillRect(-4,-6*Math.cos(f.a*1.7),8,12*Math.cos(f.a*1.7));g.restore()}
+ if(hold){
+  const k=clamp((performance.now()-hold.t)/HOLD,0,1);
+  g.lineCap='round';
+  for(const [w,c,end] of [[10,'#2a111999',1],[6,'#fff6',1],[6,'#ff4f86',k]]){
+   g.lineWidth=w;g.strokeStyle=c;g.beginPath();g.arc(hold.x,hold.y,40,-Math.PI/2,-Math.PI/2+end*Math.PI*2);g.stroke()}
+  if(k>=1){const fn=hold.fn;hold=null;clearTimeout(msgT);navigator.vibrate?.(30);fn()}
+ }
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
